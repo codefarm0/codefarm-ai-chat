@@ -1,0 +1,60 @@
+/**
+ * Friendly aliases over the generated contract types. Never hand-write API shapes:
+ * change docs/api/openapi.yaml and run `pnpm gen:api`.
+ */
+import type { components } from './schema.gen'
+
+type S = components['schemas']
+
+export type ProblemDetails = S['ProblemDetails']
+export type ErrorCode = S['ErrorCode']
+export type Health = S['Health']
+export type User = S['User']
+export type LoginRequest = S['LoginRequest']
+export type RegisterRequest = S['RegisterRequest']
+
+export type Conversation = S['Conversation']
+export type ConversationPage = S['ConversationPage']
+export type ConversationStatus = S['ConversationStatus']
+export type CreateConversationRequest = S['CreateConversationRequest']
+export type UpdateConversationRequest = S['UpdateConversationRequest']
+
+export type Message = S['Message']
+export type MessageThread = S['MessageThread']
+export type MessageStatus = S['MessageStatus']
+export type ContentPart = S['ContentPart']
+export type TextPart = S['TextPart']
+export type ReasoningPart = S['ReasoningPart']
+export type ToolCallPart = S['ToolCallPart']
+export type CitationPart = S['CitationPart']
+export type SendMessageRequest = S['SendMessageRequest']
+export type SendMessageAccepted = S['SendMessageAccepted']
+export type RegenerateRequest = S['RegenerateRequest']
+
+export type Generation = S['Generation']
+export type GenerationStatus = S['GenerationStatus']
+export type FinishReason = S['FinishReason']
+export type Usage = S['Usage']
+export type Model = S['Model']
+export type ToolExecutionStatus = S['ToolExecutionStatus']
+
+/** Event name → payload type, straight from the contract. */
+export type SseEventPayloads = S['SseEventPayloads']
+export type SseEventName = keyof SseEventPayloads
+
+/** One parsed SSE event, discriminated by `event`. */
+export type GenerationEvent = {
+  [K in SseEventName]: { id: number; event: K; data: SseEventPayloads[K] }
+}[SseEventName]
+
+export const TERMINAL_EVENTS = [
+  'generation_completed',
+  'generation_failed',
+  'generation_cancelled',
+] as const satisfies readonly SseEventName[]
+
+export type TerminalEventName = (typeof TERMINAL_EVENTS)[number]
+
+export function isTerminalEvent(name: string): name is TerminalEventName {
+  return (TERMINAL_EVENTS as readonly string[]).includes(name)
+}

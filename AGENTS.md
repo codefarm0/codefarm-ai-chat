@@ -1,0 +1,24 @@
+# Instructions for coding agents
+
+Read before changing code. The plan in `docs/architecture/` is the source of truth for design; `docs/MILESTONES.md` says what is in scope now.
+
+## Rules
+
+- **Work one milestone at a time.** Don't build features from later milestones.
+- **Contract first.** Any API change starts in `docs/api/openapi.yaml`, then `pnpm gen:api`. Never hand-write API types; import them from `apps/web/src/api/types.ts`.
+- **The mock must match the contract.** `src/mocks/simulator/simulator.test.ts` validates every stream and response against the spec. Keep it passing.
+- **Answers are built by one reducer.** `src/api/accumulate.ts` folds SSE events into an answer for both the mock and the UI. Don't duplicate that logic.
+- **Design tokens only.** Use the Tailwind theme colours (`bg-surface`, `text-muted-foreground`, `bg-primary`, …) from `src/styles/index.css`. No raw hex values in components. The mockups are the layout reference.
+- **Accessibility:** 44px touch targets, visible focus, labels on icon buttons, `aria-live` for streamed answers.
+- **Tests:** add or update Vitest tests for logic and Playwright tests for user flows, including failure paths.
+- Run `pnpm check` before finishing, and `pnpm e2e` when UI flows change.
+- **Finishing a milestone:** write `docs/milestones/<id>-<name>.md` as a Medium-style article like `F0-web-foundation.md`: title and subtitle, introduction, main sections as needed, colour-styled Mermaid diagrams, how to run and test, known limits, interview takeaways (concepts, likely questions with short answers, talking points), conclusion. Link it from the tracker row and add a log entry.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Web app on :5173 with the mock API |
+| `pnpm check` | Generate types, typecheck, unit and contract tests |
+| `pnpm e2e` | Playwright end-to-end tests |
+| `pnpm gen:api` | Regenerate types from `openapi.yaml` |

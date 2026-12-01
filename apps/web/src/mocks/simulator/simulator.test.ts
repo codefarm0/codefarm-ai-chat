@@ -1,0 +1,482 @@
+// @vitest-environment node
+/**
+ * Contract tests for the mock backend: every scenario's stream, and every REST response,
+ * must validate against docs/api/openapi.yaml. This is F0's acceptance check and the same
+ * suite of expectations the Spring Boot backend must meet in Phase C.
+ */
+import { setupServer } from 'msw/node'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { applyEvent, initialAnswer, type AnswerState } from '@/api/accumulate'
+import { SseParser, type RawSseEvent } from '@/api/sse'
+import { isTerminalEvent, type GenerationEvent } from '@/api/types'
+import { assertSchema, assertSseEvent } from '@/test/contract'
+import { APPROVAL_ANSWER_APPROVED, APPROVAL_ANSWER_EXPIRED, APPROVAL_ANSWER_REJECTED, STREAM_ANSWER, TOOLS_ANSWER } from '../fixtures'
+import { createMockBackend, type MockBackend } from '../handlers'
+import { snapshot } from '../persist'
+import { resetMockSettings, setMockSettings, type ScenarioId } from '../settings'
+import { approvalScenario, scenarios } from './scenarios'
+
+const API = 'http://localhost/api/v1'
+let backend: MockBackend
+const server = setupServer()
+
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
+beforeEach(() => {
+  backend = createMockBackend()
+  server.resetHandlers(...backend.handlers)
+  // Fast but not instant, so connections open before the scripted drop point.
+  setMockSettings({ delayScale: 0.05, scenario: 'normal', ollamaDown: false })
+})
+afterEach(() => resetMockSettings())
+afterAll(() => server.close())
+
+// ---------- helpers ----------
+
+async function json<T>(path: string, init?: RequestInit & { body?: string }): Promise<{ status: number; body: T }> {
+  const res = await fetch(`${API}${path}`, { headers: { 'Content-Type': 'application/json' }, ...init })
+  const text = await res.text()
+  return { status: res.status, body: (text ? JSON.parse(text) : undefined) as T }
+}
+
+async function newConversation(): Promise<string> {
+  const { body } = await json<{ id: string }>('/conversations', { method: 'POST', body: '{}' })
+  return body.id
+}
+
+async function send(conversationId: string, text = 'Explain static membership', clientMessageId = crypto.randomUUID()) {
+  return json<{ generationId: string; assistantMessageId: string; userMessageId: string }>(
+    `/conversations/${conversationId}/messages`,
+    { method: 'POST', body: JSON.stringify({ clientMessageId, text }) },
+  )
+}
+
+/** Opens the event stream and lets a test read until a condition, keeping the connection. */
+async function openStream(generationId: string, lastEventId?: number, via: 'header' | 'query' = 'header') {
+  const query = lastEventId && via === 'query' ? `?lastEventId=${lastEventId}` : ''
+  const res = await fetch(`${API}/generations/${generationId}/events${query}`, {
+    headers: lastEventId && via === 'header' ? { 'Last-Event-ID': String(lastEventId) } : {},
+  })
+  expect(res.headers.get('content-type')).toContain('text/event-stream')
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+  const parser = new SseParser()
+  const received: RawSseEvent[] = []
+  let ended = false
+
+  async function readUntil(done: (ev: RawSseEvent) => boolean): Promise<RawSseEvent[]> {
+    const start = received.length
+    for (;;) {
+      const hit = received.slice(start).find(done)
+      if (hit) return received.slice(start)
+      if (ended) return received.slice(start)
+      const { value, done: finished } = await reader.read()
+      if (finished) ended = true
+      else received.push(...parser.push(value))
+    }
+  }
+
+  return {
+    received,
+    readUntil,
+    readToEnd: () => readUntil(() => false),
+    get ended() {
+      return ended
+    },
+    close: () => reader.cancel(),
+  }
+}
+
+function fold(events: RawSseEvent[], state: AnswerState = initialAnswer()) {
+  return events.reduce(
+    (s, ev) => applyEvent(s, { id: Number(ev.id), event: ev.event, data: JSON.parse(ev.data) } as GenerationEvent),
+    state,
+  )
+}
+
+const textOf = (s: AnswerState) => s.content.filter((p) => p.type === 'text').map((p) => p.text).join('')
+
+function assertWellFormedStream(events: RawSseEvent[]) {
+  events.forEach(assertSseEvent)
+  const ids = events.map((e) => Number(e.id))
+  expect(ids).toEqual(ids.map((_, i) => i + 1)) // 1..n, no gaps, no repeats
+  expect(isTerminalEvent(events.at(-1)!.event)).toBe(true)
+  expect(events.filter((e) => isTerminalEvent(e.event))).toHaveLength(1)
+}
+
+// ---------- tests ----------
+
+describe('every scenario streams events that match the contract', () => {
+  const cases: Array<[ScenarioId, string, string | null]> = [
+    ['normal', 'generation_completed', STREAM_ANSWER],
+    ['reasoning', 'generation_completed', STREAM_ANSWER],
+    ['queued', 'generation_completed', STREAM_ANSWER],
+    ['slow_first_token', 'generation_completed', STREAM_ANSWER],
+    ['tools', 'generation_completed', TOOLS_ANSWER],
+    ['length', 'generation_completed', null],
+    ['interrupted', 'generation_failed', null],
+    ['model_unavailable', 'generation_failed', null],
+  ]
+
+  it.each(cases)('%s', async (scenario, terminal, expectedText) => {
+    setMockSettings({ scenario })
+    const id = await newConversation()
+    const { status, body } = await send(id)
+    expect(status).toBe(202)
+    assertSchema('SendMessageAccepted', body)
+
+    const stream = await openStream(body.generationId)
+    const events = await stream.readToEnd()
+    assertWellFormedStream(events)
+    expect(events.at(-1)!.event).toBe(terminal)
+
+    const answer = fold(events)
+    if (expectedText) expect(textOf(answer)).toBe(expectedText)
+    if (scenario === 'reasoning') expect(answer.content[0]?.type).toBe('reasoning')
+    if (scenario === 'queued') expect(events.some((e) => e.event === 'generation_queued' && JSON.parse(e.data).position === 1)).toBe(true)
+    if (scenario === 'tools') expect(answer.content.filter((p) => p.type === 'citation')).toHaveLength(2)
+    if (scenario === 'length') expect(answer.finishReason).toBe('length')
+    if (scenario === 'interrupted') expect(answer.status).toBe('interrupted')
+
+    // The stored message matches what was streamed, and the thread validates.
+    const thread = await json<{ messages: Array<{ id: string; status: string; content: unknown[] }> }>(`/conversations/${id}/messages`)
+    assertSchema('MessageThread', thread.body)
+    const stored = thread.body.messages.at(-1)!
+    expect(stored.id).toBe(body.assistantMessageId)
+    expect(stored.content).toEqual(answer.content)
+
+    const generation = await json<{ status: string }>(`/generations/${body.generationId}`)
+    assertSchema('Generation', generation.body)
+    expect(generation.body.status).toBe(answer.status)
+  })
+})
+
+describe('resume from the last event id', () => {
+  it.each(['header', 'query'] as const)('replays only missed events after a disconnect (via %s)', async (via) => {
+    const id = await newConversation()
+    const { body } = await send(id)
+
+    const first = await openStream(body.generationId)
+    const firstEvents = await first.readUntil((e) => Number(e.id) >= 10)
+    const lastSeen = Number(firstEvents.at(-1)!.id)
+    await first.close()
+
+    const second = await openStream(body.generationId, lastSeen, via)
+    const rest = await second.readToEnd()
+    expect(Number(rest[0]!.id)).toBe(lastSeen + 1)
+
+    const all = [...firstEvents, ...rest]
+    assertWellFormedStream(all)
+    expect(textOf(fold(all))).toBe(STREAM_ANSWER)
+  })
+
+  it('a dropped connection closes the stream while the generation keeps going', async () => {
+    setMockSettings({ scenario: 'drop_connection' })
+    const id = await newConversation()
+    const { body } = await send(id)
+
+    const first = await openStream(body.generationId)
+    const before = await first.readToEnd()
+    expect(first.ended).toBe(true)
+    expect(before.some((e) => isTerminalEvent(e.event))).toBe(false)
+
+    const second = await openStream(body.generationId, Number(before.at(-1)!.id))
+    const after = await second.readToEnd()
+    const all = [...before, ...after]
+    assertWellFormedStream(all)
+    expect(textOf(fold(all))).toBe(STREAM_ANSWER)
+  })
+
+  it('a fresh connection without Last-Event-ID replays from the start', async () => {
+    const id = await newConversation()
+    const { body } = await send(id)
+    const events = await (await openStream(body.generationId)).readToEnd()
+    const replay = await (await openStream(body.generationId)).readToEnd()
+    expect(replay).toEqual(events)
+  })
+
+  it('a generation with no buffer sends one terminal event', async () => {
+    const conversations = await json<{ items: Array<{ id: string; title: string }> }>('/conversations')
+    const kafka = conversations.body.items.find((c) => c.title === 'Kafka consumer rebalancing')!
+    const thread = await json<{ messages: Array<{ generationId: string | null }> }>(`/conversations/${kafka.id}/messages`)
+    const seeded = thread.body.messages.at(-1)!.generationId!
+    const events = await (await openStream(seeded)).readToEnd()
+    expect(events.map((e) => e.event)).toEqual(['generation_completed'])
+    events.forEach(assertSseEvent)
+  })
+})
+
+describe('cancel', () => {
+  it('stops the stream, keeps partial text, and rejects a second cancel', async () => {
+    const id = await newConversation()
+    const { body } = await send(id)
+    const stream = await openStream(body.generationId)
+    await stream.readUntil((e) => Number(e.id) >= 8)
+
+    const cancel = await json(`/generations/${body.generationId}/cancel`, { method: 'POST' })
+    expect(cancel.status).toBe(202)
+    assertSchema('Generation', cancel.body)
+
+    await stream.readToEnd()
+    const all = stream.received
+    assertWellFormedStream(all)
+    expect(all.at(-1)!.event).toBe('generation_cancelled')
+
+    const partial = textOf(fold(all))
+    expect(partial.length).toBeGreaterThan(0)
+    expect(partial.length).toBeLessThan(STREAM_ANSWER.length)
+
+    const thread = await json<{ messages: Array<{ status: string }> }>(`/conversations/${id}/messages`)
+    expect(thread.body.messages.at(-1)!.status).toBe('cancelled')
+
+    const again = await json<{ code: string }>(`/generations/${body.generationId}/cancel`, { method: 'POST' })
+    expect(again.status).toBe(409)
+    assertSchema('ProblemDetails', again.body)
+    expect(again.body.code).toBe('GENERATION_ENDED')
+  })
+})
+
+describe('tool approval', () => {
+  async function runApproval(decide: 'approve' | 'reject' | null) {
+    setMockSettings({ scenario: 'approval' })
+    const id = await newConversation()
+    const { body } = await send(id)
+    const stream = await openStream(body.generationId)
+    const upTo = await stream.readUntil((e) => e.event === 'tool_approval_required')
+    const request = JSON.parse(upTo.at(-1)!.data) as { executionId: string }
+
+    const generation = await json<{ status: string }>(`/generations/${body.generationId}`)
+    expect(generation.body.status).toBe('awaiting_approval')
+
+    if (decide) {
+      const res = await fetch(`${API}/tool-executions/${request.executionId}/${decide}`, { method: 'POST' })
+      expect(res.status).toBe(204)
+    }
+    await stream.readToEnd()
+    assertWellFormedStream(stream.received)
+    const answer = fold(stream.received)
+    const tool = answer.content.find((p) => p.type === 'tool_call')!
+    return { answer, tool, executionId: request.executionId }
+  }
+
+  it('approve runs the tool and continues', async () => {
+    const { answer, tool, executionId } = await runApproval('approve')
+    expect(tool.status).toBe('succeeded')
+    expect(textOf(answer)).toBe(APPROVAL_ANSWER_APPROVED)
+    const late = await fetch(`${API}/tool-executions/${executionId}/approve`, { method: 'POST' })
+    expect(late.status).toBe(409)
+  })
+
+  it('reject tells the model and it answers without the tool', async () => {
+    const { answer, tool } = await runApproval('reject')
+    expect(tool.status).toBe('rejected')
+    expect(textOf(answer)).toBe(APPROVAL_ANSWER_REJECTED)
+  })
+
+  it('an unanswered approval expires', async () => {
+    const original = scenarios.approval
+    scenarios.approval = approvalScenario(30)
+    try {
+      const { answer, tool } = await runApproval(null)
+      expect(tool.status).toBe('expired')
+      expect(textOf(answer)).toBe(APPROVAL_ANSWER_EXPIRED)
+    } finally {
+      scenarios.approval = original
+    }
+  })
+})
+
+describe('send rules', () => {
+  it('a repeated clientMessageId returns the original generation', async () => {
+    const id = await newConversation()
+    const clientMessageId = crypto.randomUUID()
+    const a = await send(id, 'hello', clientMessageId)
+    const b = await send(id, 'hello', clientMessageId)
+    expect(b.status).toBe(202)
+    expect(b.body).toEqual(a.body)
+    const thread = await json<{ messages: unknown[] }>(`/conversations/${id}/messages`)
+    expect(thread.body.messages).toHaveLength(2)
+  })
+
+  it('rejects a second send while a generation is active', async () => {
+    const id = await newConversation()
+    await send(id)
+    const second = await send(id)
+    expect(second.status).toBe(409)
+    assertSchema('ProblemDetails', second.body)
+    expect((second.body as unknown as { code: string }).code).toBe('GENERATION_ACTIVE')
+  })
+
+  it('rejects a message larger than the context window with 413', async () => {
+    const id = await newConversation()
+    const res = await send(id, 'x'.repeat(4 * 18_000))
+    expect(res.status).toBe(413)
+    assertSchema('ProblemDetails', res.body)
+    expect((res.body as unknown as { code: string; detail: string }).detail).toMatch(/18K tokens/)
+  })
+
+  it('Ollama down fails the generation with a retryable MODEL_UNAVAILABLE', async () => {
+    setMockSettings({ ollamaDown: true })
+    const health = await json('/health')
+    assertSchema('Health', health.body)
+    expect((health.body as { status: string }).status).toBe('degraded')
+
+    const id = await newConversation()
+    const { body } = await send(id)
+    const events = await (await openStream(body.generationId)).readToEnd()
+    assertWellFormedStream(events)
+    const failed = JSON.parse(events.at(-1)!.data) as { code: string; retryable: boolean }
+    expect(failed).toMatchObject({ code: 'MODEL_UNAVAILABLE', retryable: true })
+  })
+})
+
+describe('REST responses match the contract', () => {
+  it('lists, gets, updates and deletes conversations', async () => {
+    const list = await json<{ items: Array<{ id: string }> }>('/conversations')
+    assertSchema('ConversationPage', list.body)
+    expect(list.body.items.length).toBeGreaterThanOrEqual(5)
+
+    const first = list.body.items[0]!.id
+    assertSchema('Conversation', (await json(`/conversations/${first}`)).body)
+    assertSchema('MessageThread', (await json(`/conversations/${first}/messages`)).body)
+
+    const renamed = await json<{ title: string; titleSource: string }>(`/conversations/${first}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title: 'Renamed' }),
+    })
+    assertSchema('Conversation', renamed.body)
+    expect(renamed.body).toMatchObject({ title: 'Renamed', titleSource: 'user' })
+
+    expect((await fetch(`${API}/conversations/${first}`, { method: 'DELETE' })).status).toBe(204)
+    const missing = await json(`/conversations/${first}`)
+    expect(missing.status).toBe(404)
+    assertSchema('ProblemDetails', missing.body)
+  })
+
+  it('seeded thread exposes two versions of the answer', async () => {
+    const list = await json<{ items: Array<{ id: string; title: string }> }>('/conversations')
+    const kafka = list.body.items.find((c) => c.title === 'Kafka consumer rebalancing')!
+    const thread = await json<{ messages: Array<{ siblings: { ids: string[]; index: number } }> }>(`/conversations/${kafka.id}/messages`)
+    expect(thread.body.messages).toHaveLength(2)
+    expect(thread.body.messages[1]!.siblings).toMatchObject({ index: 1 })
+    expect(thread.body.messages[1]!.siblings.ids).toHaveLength(2)
+  })
+
+  it('models, current user and auth', async () => {
+    const models = await json<unknown[]>('/models')
+    models.body.forEach((m) => assertSchema('Model', m))
+    assertSchema('User', (await json('/auth/me')).body)
+
+    expect((await fetch(`${API}/auth/logout`, { method: 'POST' })).status).toBe(204)
+    const me = await json('/auth/me')
+    expect(me.status).toBe(401)
+    assertSchema('ProblemDetails', me.body)
+
+    const bad = await json('/auth/login', { method: 'POST', body: JSON.stringify({ email: 'a@b.co', password: 'wrong' }) })
+    expect(bad.status).toBe(401)
+    const ok = await json('/auth/login', { method: 'POST', body: JSON.stringify({ email: 'a@b.co', password: 'secret' }) })
+    expect(ok.status).toBe(200)
+    assertSchema('User', ok.body)
+  })
+})
+
+describe('regenerate (Retry)', () => {
+  it('starts a new sibling answer to the same user message', async () => {
+    const id = await newConversation()
+    const { body: first } = await send(id)
+    await (await openStream(first.generationId)).readToEnd()
+
+    const res = await json<{ userMessageId: string; assistantMessageId: string; generationId: string }>(
+      `/messages/${first.assistantMessageId}/regenerate`,
+      { method: 'POST', body: '{}' },
+    )
+    expect(res.status).toBe(202)
+    assertSchema('SendMessageAccepted', res.body)
+    expect(res.body.userMessageId).toBe(first.userMessageId)
+
+    const events = await (await openStream(res.body.generationId)).readToEnd()
+    assertWellFormedStream(events)
+    expect(textOf(fold(events))).toBe(STREAM_ANSWER)
+
+    const thread = await json<{ activeLeafMessageId: string; messages: Array<{ id: string; siblings: { ids: string[] } }> }>(
+      `/conversations/${id}/messages`,
+    )
+    assertSchema('MessageThread', thread.body)
+    expect(thread.body.activeLeafMessageId).toBe(res.body.assistantMessageId)
+    expect(thread.body.messages).toHaveLength(2)
+    expect(thread.body.messages[1]!.siblings.ids).toEqual([first.assistantMessageId, res.body.assistantMessageId])
+  })
+
+  it('rejects a user message, an unknown id, and a second active generation', async () => {
+    const id = await newConversation()
+    const { body } = await send(id)
+
+    const active = await json(`/messages/${body.assistantMessageId}/regenerate`, { method: 'POST' })
+    expect(active.status).toBe(409)
+    assertSchema('ProblemDetails', active.body)
+
+    const user = await json(`/messages/${body.userMessageId}/regenerate`, { method: 'POST' })
+    expect(user.status).toBe(400)
+    const missing = await json(`/messages/${crypto.randomUUID()}/regenerate`, { method: 'POST' })
+    expect(missing.status).toBe(404)
+  })
+})
+
+describe('the mock survives a page refresh', () => {
+  /** What the browser does: save, lose memory, restore into a new backend. */
+  function reload(from: MockBackend): MockBackend {
+    const saved = structuredClone(snapshot(from.db, from.engine))
+    for (const id of from.engine.runs.keys()) from.engine.cancel(id)
+    const next = createMockBackend({ restore: saved })
+    server.resetHandlers(...next.handlers)
+    return next
+  }
+
+  it('resumes a running generation with nothing lost or repeated', async () => {
+    const id = await newConversation()
+    const { body } = await send(id)
+    const first = await openStream(body.generationId)
+    const before = await first.readUntil((e) => Number(e.id) >= 10)
+    await first.close()
+
+    backend = reload(backend)
+    const lastSeen = Number(before.at(-1)!.id)
+    const after = await (await openStream(body.generationId, lastSeen, 'query')).readToEnd()
+    expect(Number(after[0]!.id)).toBe(lastSeen + 1)
+
+    const all = [...before, ...after]
+    assertWellFormedStream(all)
+    expect(textOf(fold(all))).toBe(STREAM_ANSWER)
+  })
+
+  it('resumes a generation that is waiting for approval, with the same execution id', async () => {
+    setMockSettings({ scenario: 'approval' })
+    const id = await newConversation()
+    const { body } = await send(id)
+    const first = await openStream(body.generationId)
+    const before = await first.readUntil((e) => e.event === 'tool_approval_required')
+    const executionId = JSON.parse(before.at(-1)!.data).executionId as string
+    await first.close()
+
+    backend = reload(backend)
+    expect((await fetch(`${API}/tool-executions/${executionId}/approve`, { method: 'POST' })).status).toBe(204)
+    const after = await (await openStream(body.generationId, Number(before.at(-1)!.id))).readToEnd()
+    const all = [...before, ...after]
+    assertWellFormedStream(all)
+    expect(textOf(fold(all))).toBe(APPROVAL_ANSWER_APPROVED)
+  })
+
+  it('marks an active generation with nothing saved to resume from as interrupted', async () => {
+    const id = await newConversation()
+    const { body } = await send(id)
+    const saved = structuredClone(snapshot(backend.db, backend.engine))
+    saved.runs = []
+    backend.engine.cancel(body.generationId)
+
+    const next = createMockBackend({ restore: saved })
+    server.resetHandlers(...next.handlers)
+    const generation = await json<{ status: string; errorCode: string }>(`/generations/${body.generationId}`)
+    assertSchema('Generation', generation.body)
+    expect(generation.body).toMatchObject({ status: 'interrupted', errorCode: 'INTERRUPTED' })
+    const events = await (await openStream(body.generationId)).readToEnd()
+    expect(events.map((e) => e.event)).toEqual(['generation_failed'])
+  })
+})

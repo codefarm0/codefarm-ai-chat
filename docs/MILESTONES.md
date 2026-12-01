@@ -1,0 +1,85 @@
+# Milestones
+
+Progress tracker for Codefarm AI. Full scope and acceptance criteria for each milestone are in [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). UX mockups: https://claude.ai/artifact/CeE6FwacHZ7GDgxvXZsnCw
+
+**Status key:** ⬜ not started · 🟨 in progress · ✅ done
+
+A milestone is done when its outcome works end to end, tests pass (including failure paths), ownership checks exist for anything new, docs are updated, and its milestone doc in [`milestones/`](milestones/) explains what changed and how to run and test it.
+
+## Phase A: Design
+
+| | Milestone | Outcome | Notes |
+|---|---|---|---|
+| ✅ | UX mockups | Agreed screens and states | 9 screens + Sidebar component |
+
+## Phase B: Frontend, against the mock API
+
+| | Milestone | Outcome | Notes |
+|---|---|---|---|
+| ✅ | F0 Web foundation and API contract | Running web app with tokens, typed client, mock backend | [Doc](milestones/F0-web-foundation.md). 33 unit/contract + 10 e2e tests. ADR 015 |
+| ✅ | F1 Chat core | Main chat screen streams from the simulator | [Doc](milestones/F1-chat-core.md). 54 unit/contract + 20 e2e tests. ADR 016 |
+| ⬜ | F2 Chat experience | Search, rename, branches, model picker, auth screens, mobile | Next |
+| ⬜ | F3 Knowledge and tools UI | Projects, documents, citations, tools, Under the hood | |
+| ⬜ | F4 Personalisation UI | Settings, memory, assistants | |
+
+## Phase C: Backend, replacing the mock feature by feature
+
+| | Milestone | Outcome | Notes |
+|---|---|---|---|
+| ⬜ | 0 Foundation | Compose, Spring Boot skeleton, contract tests, health | Needs Docker running |
+| ⬜ | 1 Accounts and conversations | Login, persisted chats, stubbed reply | |
+| ⬜ | 2 Streaming assistant | Real Ollama answers, resumable SSE, stop | |
+| ⬜ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | |
+| ⬜ | 4 Branching and model controls | Edit/regenerate siblings, model picker, reasoning | |
+| ⬜ | 5 Context engine | Budgets, summaries, context manifest | |
+| ⬜ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | |
+| ⬜ | 7 Grounded answers and projects | Citations, projects, retrieval evals | |
+| ⬜ | 8 Controlled tools | Registry, tool loop, approvals | |
+| ⬜ | 9 Web search and MCP | SearXNG, page reader, MCP client | |
+| ⬜ | 10 Memory | Explicit and suggested memories, under user control | |
+| ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
+| ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
+
+## Current milestone: F2 Chat experience
+
+Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#milestone-f2-chat-experience). Checklist to be written when F2 starts.
+
+<details>
+<summary>F1 checklist (done)</summary>
+
+- [x] App layout and Sidebar matching the mockups (conversation list, new chat, runtime status)
+- [x] Chat view: user and assistant messages, composer with send and Stop
+- [x] Streaming store (Zustand) on `subscribeToGeneration` + `applyEvent`, frame-batched rendering
+- [x] Safe Markdown with memoized blocks, code blocks with Shiki, no remote images
+- [x] Every state on the System states mockup (queued, Ollama down, reconnecting, interrupted, stopped, too large)
+- [x] Mock survives a page refresh mid-answer (persist mock db and generation progress), so refresh-resume can be tested
+- [x] Playwright: send, stream, stop, retry, reconnect, refresh mid-answer
+- [x] Replace the F0 Foundation page and Stream lab
+- [x] Milestone doc `milestones/F1-chat-core.md`
+
+</details>
+
+<details>
+<summary>F0 checklist (done)</summary>
+
+- [x] Git and pnpm workspace, plan moved to `docs/architecture/`
+- [x] Milestone tracker
+- [x] Vite 8, React 19, TypeScript 5.9, Tailwind 4 tokens with dark theme, React Router, TanStack Query, Zustand
+- [x] shadcn/ui configured (`components.json`, `cn`, Button); further components added per milestone
+- [x] `docs/api/openapi.yaml` with the SSE event payloads
+- [x] Types generated from the contract (`pnpm gen:api`)
+- [x] MSW in-memory store and generation simulator with 11 scenarios and a toolbar
+- [x] Vitest, Testing Library, Playwright (desktop + phone)
+- [x] Acceptance: `pnpm dev` runs on mock data, `VITE_API_MOCK=false` switches it off, every simulator stream passes schema validation
+
+</details>
+
+## Log
+
+| Date | Note |
+|---|---|
+| 2026-11-11 | Plan finalised, mockups published, F0 started |
+| 2026-11-11 | F0 done. Found that Chromium drops `Last-Event-ID` behind a service worker; switched to client-managed reconnect with `?lastEventId=` (ADR 015, contract updated) |
+| 2026-11-11 | Pinned TypeScript 5.9: TS 7 is not yet supported by openapi-typescript or typescript-eslint |
+| 2026-12-01 | F1 done. Retry needed `POST /messages/{id}/regenerate` early: added to the contract first (ADR 016) |
+| 2026-12-01 | Repeated e2e runs found a race: TanStack Query reused a thread load that started before the send. Fixed by cancelling it before refetching |

@@ -1,0 +1,889 @@
+openapi: 3.1.0
+info:
+  title: Codefarm AI API
+  version: 0.1.0
+  description: |
+    Contract between the web app and the Spring Boot API. It is the source of truth for both:
+    the web app generates its types from this file and the MSW mock is built from it, and in
+    Phase C the backend is tested against it. Any change to either side starts here.
+
+    Conventions:
+    - All paths are under `/api/v1`. IDs are UUIDs, timestamps are RFC 3339 strings.
+    - Authentication is a same-origin session cookie. State-changing requests send the
+      `X-XSRF-TOKEN` header (from the `XSRF-TOKEN` cookie).
+    - Errors are RFC 9457 problem details with a stable `code`.
+    - Lists use cursor pagination: pass `nextCursor` back as `cursor`.
+
+    Coverage: Milestones F0 and F1 (health, auth, conversations, messages, regenerate, generations, models)
+    plus the complete SSE event set and tool approvals. Endpoints for projects, documents,
+    settings, memories and assistants are added by the milestones that introduce them.
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+
+tags:
+  - name: system
+  - name: auth
+  - name: conversations
+  - name: messages
+  - name: generations
+  - name: models
+  - name: tools
+
+paths:
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Runtime status of the API and its dependencies
+      security: []
+      responses:
+        '200':
+          description: Health report. Returned even when a component is down.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account created and signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      responses:
+        '204': { description: Signed out }
+
+  /auth/me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: The signed-in user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /conversations:
+    get:
+      tags: [conversations]
+      operationId: listConversations
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ConversationStatus' }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        '200':
+          description: Conversations, most recently updated first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationPage' }
+        '401': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [conversations]
+      operationId: createConversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateConversationRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '400': { $ref: '#/components/responses/Problem' }
+
+  /conversations/{conversationId}:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [conversations]
+      operationId: getConversation
+      responses:
+        '200':
+          description: Conversation details
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [conversations]
+      operationId: updateConversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateConversationRequest' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '404': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [conversations]
+      operationId: deleteConversation
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /conversations/{conversationId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [messages]
+      operationId: getActiveThread
+      summary: The active thread, root to active leaf, with sibling information
+      responses:
+        '200':
+          description: Active thread
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageThread' }
+        '404': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [messages]
+      operationId: sendMessage
+      summary: Send a message and start a generation
+      description: |
+        Inserts the user message, an empty assistant message and a queued generation, then
+        returns immediately. Stream the answer from `/generations/{generationId}/events`.
+        A repeated `clientMessageId` returns the original result with 202.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendMessageRequest' }
+      responses:
+        '202':
+          description: Accepted, generation queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SendMessageAccepted' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: A generation is already active in this conversation (`GENERATION_ACTIVE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '413':
+          description: The message does not fit the model's context window (`CONTEXT_TOO_LARGE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /messages/{messageId}/regenerate:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+    post:
+      tags: [messages]
+      operationId: regenerateMessage
+      summary: Generate a new answer to the same user message
+      description: |
+        `messageId` is an assistant message. Inserts a new, empty assistant message as its
+        sibling (same parent), makes it the active leaf and queues a generation. The earlier
+        answer is kept and stays reachable as a sibling. The web app uses this for Retry after
+        a failed, stopped or interrupted answer (F1), and for Regenerate (F2).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegenerateRequest' }
+      responses:
+        '202':
+          description: Accepted, generation queued. `userMessageId` is the shared parent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SendMessageAccepted' }
+        '400':
+          description: The message is not an assistant message (`VALIDATION_FAILED`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: A generation is already active in this conversation (`GENERATION_ACTIVE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /generations/{generationId}:
+    parameters:
+      - $ref: '#/components/parameters/GenerationId'
+    get:
+      tags: [generations]
+      operationId: getGeneration
+      responses:
+        '200':
+          description: Status and metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Generation' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /generations/{generationId}/events:
+    parameters:
+      - $ref: '#/components/parameters/GenerationId'
+    get:
+      tags: [generations]
+      operationId: streamGenerationEvents
+      summary: Server-Sent Events for one generation, resumable
+      description: |
+        Each event has a numeric `id`, an `event` name and a JSON `data` payload. The payload
+        for each event name is defined in `SseEventPayloads`. Every payload carries `v: 1`.
+
+        - To resume, send the last id received, as the `lastEventId` query parameter or the
+          `Last-Event-ID` header (the header wins if both are present). The server replays
+          events with a greater id. Without either, replay starts from the first event.
+        - The web client reconnects itself using the query parameter, because Chromium does
+          not pass `Last-Event-ID` to service workers on a native reconnect (verified
+          2026-11-11), and because a new `EventSource` cannot set headers, for example after
+          a page refresh.
+        - The stream ends after a terminal event (`generation_completed`, `generation_failed`,
+          `generation_cancelled`). The client then closes its `EventSource`.
+        - For a generation that already ended and whose buffer is gone, the stream sends one
+          terminal event and closes. The client then reads the message over REST.
+        - A comment line (`: ping`) is sent about every 15 seconds.
+      parameters:
+        - name: lastEventId
+          in: query
+          schema: { type: integer, minimum: 0 }
+        - name: Last-Event-ID
+          in: header
+          schema: { type: string }
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /generations/{generationId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/GenerationId'
+    post:
+      tags: [generations]
+      operationId: cancelGeneration
+      summary: Stop generating. Partial text is kept.
+      responses:
+        '202':
+          description: Cancellation requested. The stream ends with `generation_cancelled`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Generation' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: The generation has already ended
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /models:
+    get:
+      tags: [models]
+      operationId: listModels
+      responses:
+        '200':
+          description: Models the user can choose
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Model' }
+
+  /tool-executions/{executionId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/ExecutionId'
+    post:
+      tags: [tools]
+      operationId: approveToolExecution
+      responses:
+        '204': { description: Approved. The stream continues with `tool_call_started`. }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+
+  /tool-executions/{executionId}/reject:
+    parameters:
+      - $ref: '#/components/parameters/ExecutionId'
+    post:
+      tags: [tools]
+      operationId: rejectToolExecution
+      responses:
+        '204': { description: Rejected. The model is told and continues without the tool. }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: SESSION
+
+  parameters:
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    GenerationId:
+      name: generationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    MessageId:
+      name: messageId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ExecutionId:
+      name: executionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  schemas:
+    # ---------- Common ----------
+    ErrorCode:
+      type: string
+      enum:
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - NOT_FOUND
+        - VALIDATION_FAILED
+        - CONFLICT
+        - GENERATION_ACTIVE
+        - GENERATION_ENDED
+        - CONTEXT_TOO_LARGE
+        - MODEL_UNAVAILABLE
+        - MODEL_NOT_FOUND
+        - INTERRUPTED
+        - TOOL_LIMIT_REACHED
+        - INTERNAL
+    ProblemDetails:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, description: URI identifying the problem type }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        errors:
+          type: array
+          description: Field errors, for `VALIDATION_FAILED`
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+    # ---------- System ----------
+    ComponentStatus:
+      type: string
+      enum: [up, down]
+    Health:
+      type: object
+      required: [status, components]
+      properties:
+        status:
+          type: string
+          enum: [up, degraded, down]
+        components:
+          type: object
+          required: [database, ollama]
+          properties:
+            database: { $ref: '#/components/schemas/ComponentHealth' }
+            ollama: { $ref: '#/components/schemas/ComponentHealth' }
+    ComponentHealth:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/ComponentStatus' }
+        detail: { type: string }
+
+    # ---------- Auth ----------
+    User:
+      type: object
+      required: [id, email, displayName, role]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        role:
+          type: string
+          enum: [user, admin]
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 1 }
+        rememberMe: { type: boolean, default: true }
+    RegisterRequest:
+      type: object
+      required: [email, password, displayName]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 12 }
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+
+    # ---------- Conversations ----------
+    ConversationStatus:
+      type: string
+      enum: [active, archived]
+    Conversation:
+      type: object
+      required: [id, title, titleSource, status, isTemporary, defaultModelId, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        titleSource:
+          type: string
+          enum: [default, generated, user]
+        status: { $ref: '#/components/schemas/ConversationStatus' }
+        isTemporary: { type: boolean }
+        projectId: { type: [string, 'null'], format: uuid }
+        assistantId: { type: [string, 'null'], format: uuid }
+        defaultModelId: { type: string }
+        activeLeafMessageId: { type: [string, 'null'], format: uuid }
+        activeGenerationId:
+          type: [string, 'null']
+          format: uuid
+          description: Set while a generation is queued, running or awaiting approval, so the client can reconnect
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ConversationPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Conversation' }
+        nextCursor: { type: [string, 'null'] }
+    CreateConversationRequest:
+      type: object
+      properties:
+        title: { type: string, maxLength: 200 }
+        modelId: { type: string }
+        assistantId: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        isTemporary: { type: boolean, default: false }
+    UpdateConversationRequest:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        status: { $ref: '#/components/schemas/ConversationStatus' }
+        projectId: { type: [string, 'null'], format: uuid }
+
+    # ---------- Messages ----------
+    MessageRole:
+      type: string
+      enum: [user, assistant]
+    MessageStatus:
+      type: string
+      enum: [pending, streaming, complete, failed, cancelled, interrupted]
+    ContentPart:
+      oneOf:
+        - $ref: '#/components/schemas/TextPart'
+        - $ref: '#/components/schemas/ReasoningPart'
+        - $ref: '#/components/schemas/ToolCallPart'
+        - $ref: '#/components/schemas/CitationPart'
+      discriminator:
+        propertyName: type
+        mapping:
+          text: '#/components/schemas/TextPart'
+          reasoning: '#/components/schemas/ReasoningPart'
+          tool_call: '#/components/schemas/ToolCallPart'
+          citation: '#/components/schemas/CitationPart'
+    TextPart:
+      type: object
+      required: [type, text]
+      properties:
+        type: { type: string, const: text }
+        text: { type: string }
+    ReasoningPart:
+      type: object
+      description: Shown to the user, never sent back to the model
+      required: [type, text]
+      properties:
+        type: { type: string, const: reasoning }
+        text: { type: string }
+        durationMs: { type: integer, minimum: 0 }
+    ToolCallPart:
+      type: object
+      required: [type, executionId, name, arguments, status]
+      properties:
+        type: { type: string, const: tool_call }
+        executionId: { type: string, format: uuid }
+        name: { type: string }
+        arguments: { type: object, additionalProperties: true }
+        status: { $ref: '#/components/schemas/ToolExecutionStatus' }
+        summary: { type: string, description: Short human-readable result }
+        durationMs: { type: integer, minimum: 0 }
+    CitationPart:
+      type: object
+      required: [type, marker, sourceType, sourceId, title]
+      properties:
+        type: { type: string, const: citation }
+        marker: { type: integer, minimum: 1 }
+        sourceType:
+          type: string
+          enum: [document, web]
+        sourceId: { type: string }
+        title: { type: string }
+        locator: { type: string, description: 'For example "p. 4" or a heading' }
+        url: { type: string, format: uri }
+        snippet: { type: string }
+    Siblings:
+      type: object
+      description: Versions of this message that share its parent, in creation order
+      required: [ids, index]
+      properties:
+        ids:
+          type: array
+          items: { type: string, format: uuid }
+        index: { type: integer, minimum: 0 }
+    Message:
+      type: object
+      required: [id, conversationId, parentMessageId, role, content, status, siblings, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        parentMessageId: { type: [string, 'null'], format: uuid }
+        role: { $ref: '#/components/schemas/MessageRole' }
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/ContentPart' }
+        status: { $ref: '#/components/schemas/MessageStatus' }
+        modelId: { type: [string, 'null'] }
+        generationId: { type: [string, 'null'], format: uuid }
+        feedback:
+          type: [string, 'null']
+          enum: [up, down, null]
+        siblings: { $ref: '#/components/schemas/Siblings' }
+        createdAt: { type: string, format: date-time }
+    MessageThread:
+      type: object
+      required: [conversationId, activeLeafMessageId, messages]
+      properties:
+        conversationId: { type: string, format: uuid }
+        activeLeafMessageId: { type: [string, 'null'], format: uuid }
+        messages:
+          type: array
+          description: Root first, active leaf last
+          items: { $ref: '#/components/schemas/Message' }
+    SendMessageRequest:
+      type: object
+      required: [clientMessageId, text]
+      properties:
+        clientMessageId:
+          type: string
+          format: uuid
+          description: Generated by the client. Makes the send idempotent.
+        text: { type: string, minLength: 1, maxLength: 100000 }
+        parentMessageId:
+          type: [string, 'null']
+          format: uuid
+          description: Defaults to the active leaf
+        modelId: { type: string, description: Defaults to the conversation model }
+    RegenerateRequest:
+      type: object
+      properties:
+        modelId: { type: string, description: Defaults to the model of the message being regenerated }
+    SendMessageAccepted:
+      type: object
+      required: [userMessageId, assistantMessageId, generationId]
+      properties:
+        userMessageId: { type: string, format: uuid }
+        assistantMessageId: { type: string, format: uuid }
+        generationId: { type: string, format: uuid }
+
+    # ---------- Generations ----------
+    GenerationStatus:
+      type: string
+      enum: [queued, running, awaiting_approval, completed, failed, cancelled, interrupted]
+    FinishReason:
+      type: string
+      enum: [stop, length, tool_limit]
+    Usage:
+      type: object
+      required: [promptTokens, completionTokens]
+      properties:
+        promptTokens: { type: integer, minimum: 0 }
+        completionTokens: { type: integer, minimum: 0 }
+        estimatedPromptTokens: { type: integer, minimum: 0 }
+        timeToFirstTokenMs: { type: integer, minimum: 0 }
+        totalDurationMs: { type: integer, minimum: 0 }
+        tokensPerSecond: { type: number, minimum: 0 }
+    Generation:
+      type: object
+      required: [id, conversationId, assistantMessageId, modelId, status, queuedAt]
+      properties:
+        id: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        assistantMessageId: { type: string, format: uuid }
+        modelId: { type: string }
+        status: { $ref: '#/components/schemas/GenerationStatus' }
+        finishReason: { oneOf: [{ $ref: '#/components/schemas/FinishReason' }, { type: 'null' }] }
+        errorCode: { oneOf: [{ $ref: '#/components/schemas/ErrorCode' }, { type: 'null' }] }
+        errorDetail: { type: [string, 'null'] }
+        usage: { oneOf: [{ $ref: '#/components/schemas/Usage' }, { type: 'null' }] }
+        queuedAt: { type: string, format: date-time }
+        startedAt: { type: [string, 'null'], format: date-time }
+        firstTokenAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+
+    # ---------- Models ----------
+    ModelCapability:
+      type: string
+      enum: [completion, tools, thinking, vision, embedding, insert]
+    Model:
+      type: object
+      required: [id, displayName, runtimeModel, capabilities, contextWindow, isDefault, available]
+      properties:
+        id: { type: string, description: 'Stable id, for example "llama3.1-8b"' }
+        displayName: { type: string }
+        runtimeModel: { type: string, description: 'Ollama model name, for example "llama3.1:8b"' }
+        capabilities:
+          type: array
+          items: { $ref: '#/components/schemas/ModelCapability' }
+        contextWindow: { type: integer, description: 'num_ctx sent on every request' }
+        maxOutputTokens: { type: integer }
+        isDefault: { type: boolean }
+        available: { type: boolean, description: False when the model is not installed in Ollama }
+
+    # ---------- Tools ----------
+    ToolExecutionStatus:
+      type: string
+      enum: [requested, awaiting_approval, running, succeeded, failed, rejected, expired]
+
+    # ---------- SSE ----------
+    SseEventName:
+      type: string
+      enum:
+        - generation_queued
+        - generation_started
+        - thinking_delta
+        - content_delta
+        - tool_call_requested
+        - tool_approval_required
+        - tool_call_started
+        - tool_call_completed
+        - citation
+        - usage
+        - generation_completed
+        - generation_failed
+        - generation_cancelled
+    SseEventPayloads:
+      type: object
+      description: |
+        Maps each SSE event name to the schema of its `data` payload. Not a wire object:
+        it exists so clients and contract tests can look payloads up by event name.
+      required:
+        - generation_queued
+        - generation_started
+        - thinking_delta
+        - content_delta
+        - tool_call_requested
+        - tool_approval_required
+        - tool_call_started
+        - tool_call_completed
+        - citation
+        - usage
+        - generation_completed
+        - generation_failed
+        - generation_cancelled
+      properties:
+        generation_queued: { $ref: '#/components/schemas/GenerationQueuedEvent' }
+        generation_started: { $ref: '#/components/schemas/GenerationStartedEvent' }
+        thinking_delta: { $ref: '#/components/schemas/TextDeltaEvent' }
+        content_delta: { $ref: '#/components/schemas/TextDeltaEvent' }
+        tool_call_requested: { $ref: '#/components/schemas/ToolCallRequestedEvent' }
+        tool_approval_required: { $ref: '#/components/schemas/ToolApprovalRequiredEvent' }
+        tool_call_started: { $ref: '#/components/schemas/ToolCallStartedEvent' }
+        tool_call_completed: { $ref: '#/components/schemas/ToolCallCompletedEvent' }
+        citation: { $ref: '#/components/schemas/CitationEvent' }
+        usage: { $ref: '#/components/schemas/UsageEvent' }
+        generation_completed: { $ref: '#/components/schemas/GenerationCompletedEvent' }
+        generation_failed: { $ref: '#/components/schemas/GenerationFailedEvent' }
+        generation_cancelled: { $ref: '#/components/schemas/GenerationCancelledEvent' }
+    EventVersion:
+      type: integer
+      const: 1
+    GenerationQueuedEvent:
+      type: object
+      additionalProperties: false
+      required: [v, generationId, position]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        generationId: { type: string, format: uuid }
+        position: { type: integer, minimum: 0, description: Number of generations ahead }
+    GenerationStartedEvent:
+      type: object
+      additionalProperties: false
+      required: [v, generationId, modelId, contextWindow]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        generationId: { type: string, format: uuid }
+        modelId: { type: string }
+        contextWindow: { type: integer }
+        estimatedPromptTokens: { type: integer, minimum: 0 }
+    TextDeltaEvent:
+      type: object
+      additionalProperties: false
+      required: [v, text]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        text: { type: string }
+    ToolCallRequestedEvent:
+      type: object
+      additionalProperties: false
+      required: [v, executionId, name, arguments]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        executionId: { type: string, format: uuid }
+        name: { type: string }
+        arguments: { type: object, additionalProperties: true }
+    ToolApprovalRequiredEvent:
+      type: object
+      additionalProperties: false
+      required: [v, executionId, name, arguments, expiresAt]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        executionId: { type: string, format: uuid }
+        name: { type: string }
+        arguments: { type: object, additionalProperties: true }
+        reason: { type: string, description: Why this tool needs approval }
+        expiresAt: { type: string, format: date-time }
+    ToolCallStartedEvent:
+      type: object
+      additionalProperties: false
+      required: [v, executionId, name]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        executionId: { type: string, format: uuid }
+        name: { type: string }
+    ToolCallCompletedEvent:
+      type: object
+      additionalProperties: false
+      required: [v, executionId, name, status, durationMs]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        executionId: { type: string, format: uuid }
+        name: { type: string }
+        status:
+          type: string
+          enum: [succeeded, failed, rejected, expired]
+        durationMs: { type: integer, minimum: 0 }
+        summary: { type: string }
+    CitationEvent:
+      type: object
+      additionalProperties: false
+      required: [v, marker, sourceType, sourceId, title]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        marker: { type: integer, minimum: 1 }
+        sourceType:
+          type: string
+          enum: [document, web]
+        sourceId: { type: string }
+        title: { type: string }
+        locator: { type: string }
+        url: { type: string, format: uri }
+        snippet: { type: string }
+    UsageEvent:
+      type: object
+      additionalProperties: false
+      required: [v, promptTokens, completionTokens]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        promptTokens: { type: integer, minimum: 0 }
+        completionTokens: { type: integer, minimum: 0 }
+        estimatedPromptTokens: { type: integer, minimum: 0 }
+        timeToFirstTokenMs: { type: integer, minimum: 0 }
+        totalDurationMs: { type: integer, minimum: 0 }
+        tokensPerSecond: { type: number, minimum: 0 }
+    GenerationCompletedEvent:
+      type: object
+      additionalProperties: false
+      required: [v, generationId, finishReason]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        generationId: { type: string, format: uuid }
+        finishReason: { $ref: '#/components/schemas/FinishReason' }
+    GenerationFailedEvent:
+      type: object
+      additionalProperties: false
+      required: [v, generationId, code, message, retryable]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        generationId: { type: string, format: uuid }
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string, description: Safe to show the user }
+        retryable: { type: boolean }
+    GenerationCancelledEvent:
+      type: object
+      additionalProperties: false
+      required: [v, generationId]
+      properties:
+        v: { $ref: '#/components/schemas/EventVersion' }
+        generationId: { type: string, format: uuid }

@@ -1,0 +1,224 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/space-grotesk';
+@import '@fontsource-variable/jetbrains-mono';
+
+/* Dark mode follows the `dark` class on <html>, set by the theme store (system by default). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens from the UX mockups (plan section 16).
+ * Names follow shadcn/ui conventions so generated components pick them up.
+ */
+:root {
+  --background: #f7f8f6; /* ground */
+  --foreground: #18201c;
+  --surface: #ffffff;
+  --sidebar: #eef2ef;
+  --muted: #eef2ef;
+  --muted-foreground: #56635c;
+  --primary: #1e6b52;
+  --primary-hover: #185a45;
+  --primary-foreground: #ffffff;
+  --accent: #e2f0e8; /* soft accent */
+  --accent-foreground: #134634;
+  --border: #dce3de;
+  --border-subtle: #e6ebe7;
+  --input: #dce3de;
+  --ring: #1e6b52;
+  --warning: #fdf6ec;
+  --warning-border: #e8c79e;
+  --warning-foreground: #8a4305;
+  --danger: #fdf5f4;
+  --danger-border: #f1d3cf;
+  --danger-foreground: #8f1d14;
+  --code: #13201b;
+  --code-header: #1b2c25;
+  --code-foreground: #e3ece7;
+  --code-muted: #b9c7c0;
+}
+
+.dark {
+  --background: #0f1412;
+  --foreground: #e6ece8;
+  --surface: #151b18;
+  --sidebar: #121815;
+  --muted: #1c2420;
+  --muted-foreground: #9aa8a0;
+  --primary: #4fb38a;
+  --primary-hover: #63c29b;
+  --primary-foreground: #0b1a13;
+  --accent: #1b3328;
+  --accent-foreground: #bfe6d2;
+  --border: #2a3530;
+  --border-subtle: #212a26;
+  --input: #2a3530;
+  --ring: #4fb38a;
+  --warning: #2a2014;
+  --warning-border: #6b4a24;
+  --warning-foreground: #f0c48e;
+  --danger: #2b1715;
+  --danger-border: #6b2a24;
+  --danger-foreground: #f2a59c;
+  --code: #0b120f;
+  --code-header: #14201b;
+  --code-foreground: #e3ece7;
+  --code-muted: #9fb0a8;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-sidebar: var(--sidebar);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-warning: var(--warning);
+  --color-warning-border: var(--warning-border);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-danger: var(--danger);
+  --color-danger-border: var(--danger-border);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-code: var(--code);
+  --color-code-header: var(--code-header);
+  --color-code-foreground: var(--code-foreground);
+  --color-code-muted: var(--code-muted);
+
+  --font-sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-display: 'Space Grotesk Variable', 'Space Grotesk', Inter, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+
+  /* 10px controls, 14-20px cards and composer */
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-panel: 18px;
+  --radius-composer: 20px;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* ---------- Chat answer Markdown (F1). Spacing and type follow the chat mockup. ---------- */
+@layer components {
+  .markdown {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 15px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  .markdown p,
+  .markdown ul,
+  .markdown ol,
+  .markdown blockquote,
+  .markdown table {
+    margin: 0;
+  }
+  .markdown ul,
+  .markdown ol {
+    padding-left: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .markdown ul {
+    list-style: disc;
+  }
+  .markdown ol {
+    list-style: decimal;
+  }
+  .markdown h1,
+  .markdown h2,
+  .markdown h3,
+  .markdown h4 {
+    margin: 4px 0 0;
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .markdown h1 {
+    font-size: 20px;
+  }
+  .markdown h2 {
+    font-size: 17px;
+  }
+  .markdown h3,
+  .markdown h4 {
+    font-size: 15px;
+  }
+  .markdown a {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .markdown :not(pre) > code {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    background: var(--muted);
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .markdown blockquote {
+    border-left: 3px solid var(--border);
+    padding-left: 12px;
+    color: var(--muted-foreground);
+  }
+  .markdown table {
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .markdown th,
+  .markdown td {
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    text-align: left;
+  }
+  .markdown hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+  .code-block-body,
+  .code-block-body pre {
+    margin: 0;
+    padding: 14px 16px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--code-foreground);
+    background: transparent !important;
+  }
+  div.code-block-body {
+    padding: 0;
+  }
+}
