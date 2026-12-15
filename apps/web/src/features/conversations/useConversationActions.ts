@@ -41,6 +41,7 @@ export function useConversationActions() {
   const restore = useCallback((id: string) => update(id, { status: 'active' }), [update])
   const move = useCallback((id: string, projectId: string | null) => update(id, { projectId }), [update])
   const setModel = useCallback((id: string, defaultModelId: string) => update(id, { defaultModelId }), [update])
+  const setAssistant = useCallback((id: string, assistantId: string | null) => update(id, { assistantId }), [update])
 
   const remove = useCallback(
     async (id: string) => {
@@ -61,5 +62,5 @@ export function useConversationActions() {
     downloadBlob(blob, fileName)
   }, [])
 
-  return { move, rename, archive, restore, remove, exportAs, setModel }
+  return { move, rename, archive, restore, remove, exportAs, setModel, setAssistant }
 }

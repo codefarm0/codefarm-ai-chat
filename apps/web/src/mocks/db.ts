@@ -4,6 +4,7 @@
  * thread is read from the active leaf, and generations are separate records.
  */
 import type {
+  Assistant,
   ContentPart,
   Conversation,
   Generation,
@@ -12,9 +13,15 @@ import type {
   Model,
   Project,
   User,
+  UserSettings,
 } from '@/api/types'
+import { addMemory, type StoredMemory } from './memory'
 import { embeddingStartsAt, type StoredDocument } from './documents'
 import {
+  ASSISTANT_COACH_ID,
+  ASSISTANT_REVIEWER_ID,
+  ASSISTANT_TUTOR_ID,
+  CUSTOM_INSTRUCTIONS,
   DOC_MCP_ID,
   DOC_NOTES_ID,
   DOC_REFERENCE_ID,
@@ -43,6 +50,9 @@ export interface Db {
   generations: Map<string, Generation>
   projects: Map<string, Project>
   documents: Map<string, StoredDocument>
+  settings: UserSettings
+  memories: Map<string, StoredMemory>
+  assistants: Map<string, Assistant>
   /** clientMessageId → send result, for idempotent sends */
   sends: Map<string, { userMessageId: string; assistantMessageId: string; generationId: string }>
 }
@@ -109,6 +119,9 @@ export function createDb(): Db {
     generations: new Map(),
     projects: new Map(),
     documents: new Map(),
+    settings: { customInstructions: CUSTOM_INSTRUCTIONS, defaultModelId: null, memoryEnabled: true, updatedAt: now() },
+    memories: new Map(),
+    assistants: new Map(),
     sends: new Map(),
   }
   seed(db)
@@ -203,7 +216,7 @@ export function createConversation(
     isTemporary: input.isTemporary ?? false,
     projectId: input.projectId ?? null,
     assistantId: input.assistantId ?? null,
-    defaultModelId: input.defaultModelId ?? db.models.find((m) => m.isDefault)!.id,
+    defaultModelId: input.defaultModelId ?? db.settings.defaultModelId ?? db.models.find((m) => m.isDefault)!.id,
     activeLeafMessageId: null,
     activeGenerationId: null,
     createdAt,
@@ -228,6 +241,12 @@ export function deleteProject(db: Db, projectId: string) {
   for (const d of db.documents.values()) {
     if (d.projectId === projectId) Object.assign(d, { projectId: null, scope: 'library' } satisfies Partial<StoredDocument>)
   }
+}
+
+/** Removes an assistant. Its chats continue with the general one (contract: deleteAssistant). */
+export function deleteAssistant(db: Db, assistantId: string) {
+  db.assistants.delete(assistantId)
+  for (const c of db.conversations.values()) if (c.assistantId === assistantId) c.assistantId = null
 }
 
 /** Temporary chats are deleted this long after their last activity (contract: Conversation). */
@@ -350,6 +369,7 @@ function seed(db: Db) {
     c.activeLeafMessageId = reply.id
   }
   seedProjects(db)
+  seedPersonalisation(db)
 }
 
 function seedProjects(db: Db) {
@@ -443,5 +463,48 @@ function seedProjects(db: Db) {
       modelId: c.defaultModelId,
       createdAt: minutesAgo(ago),
     }).id
+  }
+}
+
+function seedPersonalisation(db: Db) {
+  const created = minutesAgo(60 * 24 * 30)
+  const assistant = (a: Omit<Assistant, 'createdAt' | 'updatedAt' | 'defaultModelId'> & { defaultModelId?: string }) =>
+    db.assistants.set(a.id, { defaultModelId: null, ...a, createdAt: created, updatedAt: created })
+  assistant({
+    id: ASSISTANT_TUTOR_ID,
+    name: 'Tutor',
+    description: 'Guides you with hints and questions instead of giving the answer straight away.',
+    instructions: 'Teach by asking. Start with one question that shows what the learner already knows. Give hints in small steps, and give the full answer only when asked twice.',
+    allowedTools: ['document_search'],
+    builtIn: true,
+  })
+  assistant({
+    id: ASSISTANT_COACH_ID,
+    name: 'Interview Coach',
+    description: 'Runs a system-design or low-level-design interview, then gives structured feedback.',
+    instructions: 'Act as the interviewer. Ask one question at a time, push on trade-offs, and finish with feedback on requirements, design, depth and communication.',
+    allowedTools: [],
+    builtIn: true,
+  })
+  assistant({
+    id: ASSISTANT_REVIEWER_ID,
+    name: 'Java reviewer',
+    description: 'Reviews Java classes for design and bugs.',
+    instructions: 'Review the Java code I paste. List bugs first, then design issues, then style. Suggest the smallest change that fixes each one.',
+    defaultModelId: 'deepseek-r1',
+    allowedTools: ['document_search', 'web_search', 'read_page'],
+    builtIn: false,
+  })
+
+  const chat = (title: string) => [...db.conversations.values()].find((c) => c.title === title)?.id ?? null
+  const day = 60 * 24
+  for (const [content, title, ago, status] of [
+    ['Works in Java and Spring Boot, learning Spring AI.', null, day * 2, 'active'],
+    ['Runs everything locally on an M4 Pro with 24 GB.', 'Spring AI tool-calling loop', 60 * 3, 'active'],
+    ['Prefers short answers with a code example first.', 'Virtual threads vs WebFlux', day * 5, 'active'],
+    ['Uses Gradle rather than Maven.', 'pgvector: HNSW vs IVFFlat', day * 6, 'disabled'],
+    ['Is preparing for system-design interviews.', 'LLD: parking lot design', day, 'candidate'],
+  ] as const) {
+    addMemory(db, { content, origin: title ? 'extracted' : 'explicit', status, sourceConversationId: title && chat(title), at: minutesAgo(ago) })
   }
 }

@@ -1,4 +1,4 @@
-import { Archive, FileText, Folder, Keyboard, LogOut, Plus, X } from 'lucide-react'
+import { Archive, FileText, Folder, GraduationCap, Keyboard, LogOut, Plus, SlidersHorizontal, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, NavLink } from 'react-router'
 import { useConversations, useCurrentUser, useProjects } from '@/api/queries'
@@ -53,6 +53,12 @@ function UserMenu({ onClose }: { onClose?: () => void }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-[240px]">
         <DropdownMenuLabel>Account</DropdownMenuLabel>
+        <DropdownMenuItem asChild>
+          <Link to="/settings/profile" onClick={onClose}>
+            <SlidersHorizontal aria-hidden />
+            Settings and memory
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link to="/archived" onClick={onClose}>
             <Archive aria-hidden />
@@ -161,10 +167,16 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
           <SearchResults query={query} onNavigate={onClose} />
         ) : (
           <>
-            <NavLink to="/documents" onClick={onClose} className={navRow}>
-              <FileText className="size-[18px]" aria-hidden />
-              Documents
-            </NavLink>
+            <div className="flex flex-col gap-0.5">
+              <NavLink to="/assistants" onClick={onClose} className={navRow}>
+                <GraduationCap className="size-[18px]" aria-hidden />
+                Assistants
+              </NavLink>
+              <NavLink to="/documents" onClick={onClose} className={navRow}>
+                <FileText className="size-[18px]" aria-hidden />
+                Documents
+              </NavLink>
+            </div>
             <Projects onNavigate={onClose} />
             {conversations.isLoading && <p className="px-2.5 text-sm text-muted-foreground">Loading chats…</p>}
             {conversations.isError && (

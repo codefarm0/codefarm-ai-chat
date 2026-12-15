@@ -63,16 +63,16 @@ export function useChatActions() {
       let id = conversationId
       try {
         if (!id) {
-          const { modelId, temporary } = store.newChat
+          const { modelId, assistantId, temporary } = store.newChat
           const created = await createConversation({
             ...(modelId ? { modelId } : {}),
             // A project keeps its chats, so they are never temporary.
-            ...(projectId ? { projectId } : { isTemporary: temporary }),
+            ...(projectId ? { projectId } : { isTemporary: temporary, ...(assistantId ? { assistantId } : {}) }),
           })
           id = created.id
           queryClient.setQueryData(queryKeys.conversation(id), created)
           // The next new chat starts as a normal one again.
-          if (!projectId) store.setNewChat({ temporary: false })
+          if (!projectId) store.setNewChat({ temporary: false, assistantId: undefined })
           void navigate(`/c/${id}`)
         }
         store.setPending(id, { text, attachments: files })

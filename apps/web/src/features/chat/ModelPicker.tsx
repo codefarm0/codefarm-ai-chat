@@ -54,7 +54,7 @@ export function ModelPicker({
       >
         {variant === 'chip' && <Cpu className="size-4 text-primary" aria-hidden />}
         <span className="truncate">{current.runtimeModel}</span>
-        {variant === 'chip' && <span className="text-xs font-normal text-muted-foreground">{contextK(current)}</span>}
+        {variant === 'chip' && <span className="hidden text-xs font-normal text-muted-foreground @4xl:inline">{contextK(current)}</span>}
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align={variant === 'chip' ? 'start' : 'center'} className="w-[300px]">

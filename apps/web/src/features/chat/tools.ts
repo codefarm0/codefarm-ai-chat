@@ -13,6 +13,7 @@ const TOOLS: Record<string, ToolText> = {
   web_search: { name: 'Web search', running: 'Searching the web', done: 'Searched the web', subject: 'query' },
   read_page: { name: 'Read page', running: 'Reading a page', done: 'Read page', subject: 'url' },
   document_search: { name: 'File search', running: 'Searching your files', done: 'Searched your files', subject: 'query' },
+  save_memory: { name: 'Save memory', running: 'Saving to memory', done: 'Saved to memory', subject: 'content' },
   save_note: { name: 'Save note', running: 'Saving the note', done: 'Saved note', subject: 'title' },
 }
 

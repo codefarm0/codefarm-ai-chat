@@ -5,13 +5,18 @@
 import { http, HttpResponse, type HttpResponseResolver } from 'msw'
 import { encodeComment, encodeEvent, encodeRetry } from '@/api/sse'
 import type {
+  AccountExport,
   ApproveToolRequest,
+  Assistant,
   AttachmentPart,
   Conversation,
   ConversationPage,
+  CreateAssistantRequest,
   CreateConversationRequest,
+  CreateMemoryRequest,
   CreateProjectRequest,
   ConversationSearchResult,
+  DeleteAccountRequest,
   EditMessageRequest,
   ErrorCode,
   FeedbackRequest,
@@ -19,19 +24,26 @@ import type {
   GenerationEvent,
   LoginRequest,
   Model,
+  ModelUsage,
   RegenerateRequest,
   RegisterRequest,
   SendMessageAccepted,
   SendMessageRequest,
   SetActiveLeafRequest,
+  ToolName,
+  UpdateAssistantRequest,
   UpdateConversationRequest,
+  UpdateMemoryRequest,
   UpdateProjectRequest,
+  UpdateSettingsRequest,
+  UpdateUserRequest,
 } from '@/api/types'
 import {
   activeThread,
   createConversation,
   createDb,
   deepestLeaf,
+  deleteAssistant,
   deleteConversation,
   deleteProject,
   insertMessage,
@@ -44,7 +56,8 @@ import {
 } from './db'
 import { advance, detectType, MAX_FILE_BYTES, startProcessing, toDocument, type StoredDocument } from './documents'
 import { exportFileName, exportJson, exportMarkdown } from './export'
-import { optionsFor, PROMPT_VERSION } from './manifest'
+import { optionsFor, promptVersionFor } from './manifest'
+import { addMemory, sameMemory, toMemory } from './memory'
 import { toDb, type MockSnapshot } from './persist'
 import { matchConversation, plainText } from './search'
 import { getMockSettings, type ScenarioId } from './settings'
@@ -52,6 +65,7 @@ import { SimulatorEngine } from './simulator/engine'
 import { modelUnavailable, scenarios } from './simulator/scenarios'
 
 const BASE = '*/api/v1'
+const TOOL_NAMES: ToolName[] = ['web_search', 'read_page', 'document_search', 'save_note']
 const HEARTBEAT_MS = 15_000
 const RESERVED_OUTPUT_TOKENS = 2048
 
@@ -203,7 +217,8 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
       errorDetail: null,
       usage: null,
       contextManifest: null,
-      promptVersion: PROMPT_VERSION,
+      promptVersion: promptVersionFor(c.assistantId ?? null),
+      assistantId: c.assistantId ?? null,
       options: optionsFor(db, model.id),
       truncation: null,
       queuedAt: new Date().toISOString(),
@@ -232,6 +247,17 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
     const { delayScale, ollamaDown } = getMockSettings()
     advance(doc, { delayScale, ollamaDown })
     return toDocument(doc)
+  }
+
+  /** Checks the fields that were sent. Returns the problem to answer with, if any. */
+  function checkAssistant(a: UpdateAssistantRequest) {
+    const bad = (text: string | undefined, max: number) => text !== undefined && (!text.trim() || text.length > max)
+    if (bad(a.name, 60)) return problem(400, 'VALIDATION_FAILED', 'Give the assistant a name of up to 60 characters.')
+    if (bad(a.instructions, 4000)) return problem(400, 'VALIDATION_FAILED', 'Write instructions of up to 4,000 characters.')
+    if ((a.description?.length ?? 0) > 160) return problem(400, 'VALIDATION_FAILED', 'Use up to 160 characters for the description.')
+    if (a.defaultModelId && !db.models.some((m) => m.id === a.defaultModelId)) return problem(400, 'MODEL_NOT_FOUND', `No model called ${a.defaultModelId}.`)
+    if (a.allowedTools?.some((t) => !TOOL_NAMES.includes(t))) return problem(400, 'VALIDATION_FAILED', 'Unknown tool.')
+    return null
   }
 
   /** The files to send, or the problem to answer with. Attaches nothing yet. */
@@ -290,6 +316,197 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
       return new HttpResponse(null, { status: 204 })
     }),
     http.get(`${BASE}/auth/me`, authed(() => HttpResponse.json(db.user))),
+    http.patch(
+      `${BASE}/auth/me`,
+      authed(async ({ request }) => {
+        const body = (await request.json()) as UpdateUserRequest
+        const displayName = body.displayName?.trim()
+        if (!displayName || displayName.length > 80) return problem(400, 'VALIDATION_FAILED', 'Enter a name of up to 80 characters.')
+        db.user = { ...db.user, displayName }
+        return HttpResponse.json(db.user)
+      }),
+    ),
+
+    // ---------- Settings, usage and account ----------
+    http.get(`${BASE}/settings`, authed(() => HttpResponse.json(db.settings))),
+    http.patch(
+      `${BASE}/settings`,
+      authed(async ({ request }) => {
+        const body = (await request.json()) as UpdateSettingsRequest
+        if (Object.keys(body).length === 0) return problem(400, 'VALIDATION_FAILED', 'Nothing to change.')
+        if ((body.customInstructions?.length ?? 0) > 4000) return problem(400, 'VALIDATION_FAILED', 'Use up to 4,000 characters.')
+        if (body.defaultModelId && !db.models.some((m) => m.id === body.defaultModelId)) {
+          return problem(400, 'MODEL_NOT_FOUND', `No model called ${body.defaultModelId}.`)
+        }
+        db.settings = {
+          ...db.settings,
+          ...(body.customInstructions !== undefined ? { customInstructions: body.customInstructions.trim() } : {}),
+          ...(body.defaultModelId !== undefined ? { defaultModelId: body.defaultModelId } : {}),
+          ...(body.memoryEnabled !== undefined ? { memoryEnabled: body.memoryEnabled } : {}),
+          updatedAt: new Date().toISOString(),
+        }
+        return HttpResponse.json(db.settings)
+      }),
+    ),
+    http.get(
+      `${BASE}/usage`,
+      authed(({ request }) => {
+        const days = Math.min(Math.max(Number(new URL(request.url).searchParams.get('days') ?? 30) || 30, 1), 365)
+        const from = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+        const models = new Map<string, ModelUsage>()
+        for (const g of db.generations.values()) {
+          if (!g.usage || g.queuedAt < from) continue
+          const row = models.get(g.modelId) ?? { modelId: g.modelId, answers: 0, promptTokens: 0, completionTokens: 0 }
+          row.answers += 1
+          row.promptTokens += g.usage.promptTokens
+          row.completionTokens += g.usage.completionTokens
+          models.set(g.modelId, row)
+        }
+        return HttpResponse.json({ from, models: [...models.values()].sort((a, b) => b.answers - a.answers) })
+      }),
+    ),
+    http.get(
+      `${BASE}/account/export`,
+      authed(() => {
+        const exportedAt = new Date().toISOString()
+        const body: AccountExport = {
+          version: 1,
+          exportedAt,
+          user: db.user,
+          settings: db.settings,
+          projects: [...db.projects.values()],
+          documents: [...db.documents.values()].map(current),
+          assistants: [...db.assistants.values()].filter((a) => !a.builtIn),
+          memories: [...db.memories.values()].map((m) => toMemory(db, m)),
+          conversations: [...db.conversations.values()].map((conversation) => ({
+            conversation,
+            messages: [...db.messages.values()].filter((m) => m.conversationId === conversation.id).map((m) => withSiblings(db, m)),
+          })),
+        }
+        return HttpResponse.json(body, { headers: { 'Content-Disposition': `attachment; filename="codefarm-ai-export-${exportedAt.slice(0, 10)}.json"` } })
+      }),
+    ),
+    http.delete(
+      `${BASE}/account`,
+      authed(async ({ request }) => {
+        const body = (await request.json()) as DeleteAccountRequest
+        if (!body.password || body.password === 'wrong') return problem(403, 'FORBIDDEN', 'That password is incorrect.')
+        for (const g of db.generations.values()) engine.cancel(g.id)
+        // The mock has one account, so the next sign-in starts again from the sample data.
+        Object.assign(db, createDb(), { signedIn: false })
+        return new HttpResponse(null, { status: 204 })
+      }),
+    ),
+
+    // ---------- Memories ----------
+    http.get(
+      `${BASE}/memories`,
+      authed(() => HttpResponse.json([...db.memories.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((m) => toMemory(db, m)))),
+    ),
+    http.post(
+      `${BASE}/memories`,
+      authed(async ({ request }) => {
+        const content = ((await request.json()) as CreateMemoryRequest).content?.trim()
+        if (!content || content.length > 500) return problem(400, 'VALIDATION_FAILED', 'Write a memory of up to 500 characters.')
+        if (sameMemory(db, content)) return problem(409, 'CONFLICT', 'You already have this memory.')
+        return HttpResponse.json(toMemory(db, addMemory(db, { content, origin: 'explicit', status: 'active', sourceConversationId: null })), { status: 201 })
+      }),
+    ),
+    http.delete(
+      `${BASE}/memories`,
+      authed(() => {
+        db.memories.clear()
+        return new HttpResponse(null, { status: 204 })
+      }),
+    ),
+    http.patch(
+      `${BASE}/memories/:memoryId`,
+      authed(async ({ params, request }) => {
+        const memory = db.memories.get(params.memoryId as string)
+        if (!memory) return problem(404, 'NOT_FOUND')
+        const body = (await request.json()) as UpdateMemoryRequest
+        if (Object.keys(body).length === 0) return problem(400, 'VALIDATION_FAILED', 'Nothing to change.')
+        if (body.content !== undefined) {
+          const content = body.content.trim()
+          if (!content || content.length > 500) return problem(400, 'VALIDATION_FAILED', 'Write a memory of up to 500 characters.')
+          if (sameMemory(db, content, memory.id)) return problem(409, 'CONFLICT', 'You already have this memory.')
+          memory.content = content
+        }
+        if (body.status !== undefined) {
+          if (body.status !== 'active' && body.status !== 'disabled') return problem(400, 'VALIDATION_FAILED', 'A memory can be active or paused.')
+          memory.status = body.status
+        }
+        memory.updatedAt = new Date().toISOString()
+        return HttpResponse.json(toMemory(db, memory))
+      }),
+    ),
+    http.delete(
+      `${BASE}/memories/:memoryId`,
+      authed(({ params }) => (db.memories.delete(params.memoryId as string) ? new HttpResponse(null, { status: 204 }) : problem(404, 'NOT_FOUND'))),
+    ),
+
+    // ---------- Assistants ----------
+    http.get(
+      `${BASE}/assistants`,
+      authed(() => {
+        const all = [...db.assistants.values()]
+        return HttpResponse.json([...all.filter((a) => a.builtIn), ...all.filter((a) => !a.builtIn).sort((a, b) => a.name.localeCompare(b.name))])
+      }),
+    ),
+    http.post(
+      `${BASE}/assistants`,
+      authed(async ({ request }) => {
+        const body = (await request.json()) as CreateAssistantRequest
+        const invalid = checkAssistant({ ...body, name: body.name ?? '', instructions: body.instructions ?? '' })
+        if (invalid) return invalid
+        const at = new Date().toISOString()
+        const assistant: Assistant = {
+          id: uuid(),
+          name: body.name.trim(),
+          description: body.description?.trim() ?? '',
+          instructions: body.instructions.trim(),
+          defaultModelId: body.defaultModelId ?? null,
+          allowedTools: body.allowedTools ?? [],
+          builtIn: false,
+          createdAt: at,
+          updatedAt: at,
+        }
+        db.assistants.set(assistant.id, assistant)
+        return HttpResponse.json(assistant, { status: 201 })
+      }),
+    ),
+    http.get(
+      `${BASE}/assistants/:assistantId`,
+      authed(({ params }) => {
+        const assistant = db.assistants.get(params.assistantId as string)
+        return assistant ? HttpResponse.json(assistant) : problem(404, 'NOT_FOUND')
+      }),
+    ),
+    http.patch(
+      `${BASE}/assistants/:assistantId`,
+      authed(async ({ params, request }) => {
+        const assistant = db.assistants.get(params.assistantId as string)
+        if (!assistant) return problem(404, 'NOT_FOUND')
+        if (assistant.builtIn) return problem(403, 'FORBIDDEN', 'Built-in assistants can’t be changed. Duplicate it instead.')
+        const body = (await request.json()) as UpdateAssistantRequest
+        if (Object.keys(body).length === 0) return problem(400, 'VALIDATION_FAILED', 'Nothing to change.')
+        const invalid = checkAssistant(body)
+        if (invalid) return invalid
+        Object.assign(assistant, body, { updatedAt: new Date().toISOString() })
+        for (const key of ['name', 'description', 'instructions'] as const) assistant[key] = assistant[key].trim()
+        return HttpResponse.json(assistant)
+      }),
+    ),
+    http.delete(
+      `${BASE}/assistants/:assistantId`,
+      authed(({ params }) => {
+        const assistant = db.assistants.get(params.assistantId as string)
+        if (!assistant) return problem(404, 'NOT_FOUND')
+        if (assistant.builtIn) return problem(403, 'FORBIDDEN', 'Built-in assistants can’t be deleted.')
+        deleteAssistant(db, assistant.id)
+        return new HttpResponse(null, { status: 204 })
+      }),
+    ),
 
     // ---------- Models ----------
     http.get(`${BASE}/models`, authed(() => HttpResponse.json(db.models))),
@@ -323,9 +540,13 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
           return problem(400, 'MODEL_NOT_FOUND', `No model called ${body.modelId}.`)
         }
         if (body.projectId && !db.projects.has(body.projectId)) return problem(400, 'VALIDATION_FAILED', 'That project doesn’t exist.')
+        const assistant = body.assistantId ? db.assistants.get(body.assistantId) : undefined
+        if (body.assistantId && !assistant) return problem(400, 'VALIDATION_FAILED', 'That assistant doesn’t exist.')
+        const modelId = body.modelId ?? assistant?.defaultModelId
         const conversation = createConversation(db, {
           ...(body.title ? { title: body.title } : {}),
-          ...(body.modelId ? { defaultModelId: body.modelId } : {}),
+          ...(modelId ? { defaultModelId: modelId } : {}),
+          ...(assistant ? { assistantId: assistant.id } : {}),
           ...(body.projectId ? { projectId: body.projectId } : {}),
           isTemporary: body.isTemporary ?? false,
         })
@@ -367,6 +588,7 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         if (Object.keys(body).length === 0) return problem(400, 'VALIDATION_FAILED', 'Nothing to change.')
         if (body.title !== undefined && !body.title.trim()) return problem(400, 'VALIDATION_FAILED', 'A chat needs a name.')
         if (body.projectId && !db.projects.has(body.projectId)) return problem(400, 'VALIDATION_FAILED', 'That project doesn’t exist.')
+        if (body.assistantId && !db.assistants.has(body.assistantId)) return problem(400, 'VALIDATION_FAILED', 'That assistant doesn’t exist.')
         if (body.defaultModelId !== undefined) {
           if (!db.models.some((m) => m.id === body.defaultModelId)) {
             return problem(400, 'MODEL_NOT_FOUND', `No model called ${body.defaultModelId}.`)
@@ -379,6 +601,7 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         }
         if (body.status !== undefined) c.status = body.status
         if (body.projectId !== undefined) c.projectId = body.projectId
+        if (body.assistantId !== undefined) c.assistantId = body.assistantId
         touch(db, c.id)
         return HttpResponse.json(c)
       }),

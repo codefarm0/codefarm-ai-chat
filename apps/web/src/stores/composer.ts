@@ -32,6 +32,8 @@ export interface PendingMessage {
 /** Choices on the welcome screen, applied when the first message creates the chat. */
 export interface NewChatOptions {
   modelId?: string
+  /** Undefined is the general assistant */
+  assistantId?: string
   temporary: boolean
 }
 

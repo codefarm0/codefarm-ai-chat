@@ -1,8 +1,16 @@
 /** What the server's context builder will record for each answer (plan section 10). */
 import type { AttachmentPart, ContextLayer, ContextManifest, Generation, Message, Usage } from '@/api/types'
 import { activeThread, type Db } from './db'
+import { ASSISTANT_COACH_ID, ASSISTANT_TUTOR_ID } from './fixtures'
+import { relevantMemories } from './memory'
+import { plainText } from './search'
 
-export const PROMPT_VERSION = 'system/general@v3'
+export function promptVersionFor(assistantId: string | null): string {
+  if (assistantId === ASSISTANT_TUTOR_ID) return 'system/tutor@v1'
+  if (assistantId === ASSISTANT_COACH_ID) return 'system/interview-coach@v1'
+  return 'system/general@v3'
+}
+
 const PASSAGE_TOKENS = 530
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4)
@@ -30,9 +38,13 @@ export function buildManifest(db: Db, generation: Generation, scenario: string):
   const attached = new Set(attachmentsIn(before).map((a) => a.documentId).filter((id) => db.documents.has(id))).size
   const passages = scenario === 'documents' ? 4 : attached
 
+  const assistant = generation.assistantId ? db.assistants.get(generation.assistantId) : undefined
+  const instructions = [db.settings.customInstructions, assistant?.instructions ?? ''].filter(Boolean)
+  const memories = relevantMemories(db, plainText(request?.content ?? []))
+
   const layers: ContextLayer[] = [
     { kind: 'system_instructions', tokens: 812 },
-    { kind: 'custom_instructions', tokens: 240, included: 1 },
+    { kind: 'custom_instructions', tokens: instructions.reduce((sum, t) => sum + estimateTokens(t), 0), included: instructions.length },
     ...(project?.instructions ? [{ kind: 'project_instructions' as const, tokens: estimateTokens(project.instructions), included: 1 }] : []),
     { kind: 'current_request', tokens: 180 + Math.ceil(textLength(request?.content ?? []) / 4) },
     {
@@ -42,7 +54,7 @@ export function buildManifest(db: Db, generation: Generation, scenario: string):
       available: long ? 24 : history.length,
     },
     { kind: 'document_passages', tokens: passages * PASSAGE_TOKENS, included: passages },
-    { kind: 'memories', tokens: 0, included: 0 },
+    { kind: 'memories', tokens: memories.reduce((sum, m) => sum + estimateTokens(m.content), 0), included: memories.length },
     { kind: 'summary', tokens: 0 },
   ]
   return {

@@ -7,17 +7,11 @@ import { useInspector } from '../inspector/store'
 import { resetStreams } from '@/stores/streams'
 import { toastError } from '@/stores/toast'
 
-/** Ends the session and forgets everything cached for this user, drafts included. */
-export function useSignOut() {
+/** Forgets everything cached for this user, drafts included, and goes to the sign-in page. */
+export function useEndSession() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   return useCallback(async () => {
-    try {
-      await logout()
-    } catch {
-      toastError('Couldn’t sign out. Check your connection and try again.')
-      return
-    }
     resetStreams()
     useInspector.getState().close()
     useComposerStore.setState({ drafts: {}, errors: {}, attachments: {}, pending: {}, newChat: { temporary: false } })
@@ -25,4 +19,17 @@ export function useSignOut() {
     queryClient.clear()
     await navigate('/login', { replace: true })
   }, [navigate, queryClient])
+}
+
+export function useSignOut() {
+  const endSession = useEndSession()
+  return useCallback(async () => {
+    try {
+      await logout()
+    } catch {
+      toastError('Couldn’t sign out. Check your connection and try again.')
+      return
+    }
+    await endSession()
+  }, [endSession])
 }

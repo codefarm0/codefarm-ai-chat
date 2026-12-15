@@ -14,11 +14,10 @@ info:
     - Errors are RFC 9457 problem details with a stable `code`.
     - Lists use cursor pagination: pass `nextCursor` back as `cursor`.
 
-    Coverage: Milestones F0 to F3 (health, auth, conversations with search, export and branch
+    Coverage: Milestones F0 to F4 (health, auth, conversations with search, export and branch
     switching, messages with edit, regenerate and feedback, generations with their context
-    manifest, models, projects, documents) plus the complete SSE event set and tool approvals.
-    Endpoints for settings, memories and assistants are added by the milestones that introduce
-    them.
+    manifest, models, projects, documents, settings, memories, assistants, usage and account
+    data) plus the complete SSE event set and tool approvals.
 servers:
   - url: /api/v1
 security:
@@ -34,6 +33,9 @@ tags:
   - name: projects
   - name: documents
   - name: tools
+  - name: settings
+  - name: memories
+  - name: assistants
 
 paths:
   /health:
@@ -104,6 +106,251 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
         '401': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [auth]
+      operationId: updateCurrentUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateUserRequest' }
+      responses:
+        '200':
+          description: The updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /settings:
+    get:
+      tags: [settings]
+      operationId: getSettings
+      responses:
+        '200':
+          description: The user's settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserSettings' }
+        '401': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [settings]
+      operationId: updateSettings
+      description: Only the fields sent are changed, because each control saves on its own.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateSettingsRequest' }
+      responses:
+        '200':
+          description: The updated settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserSettings' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /memories:
+    get:
+      tags: [memories]
+      operationId: listMemories
+      description: Every memory, suggestions included. The list is small, so the client filters it.
+      responses:
+        '200':
+          description: Memories, newest first
+          content:
+            application/json:
+              schema: 
+                type: array
+                items: { $ref: '#/components/schemas/Memory' }
+        '401': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [memories]
+      operationId: createMemory
+      summary: Add a memory by hand. It is active at once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateMemoryRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Memory' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: The same memory already exists
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+    delete:
+      tags: [memories]
+      operationId: deleteAllMemories
+      summary: Delete every memory and suggestion
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /memories/{memoryId}:
+    parameters:
+      - $ref: '#/components/parameters/MemoryId'
+    patch:
+      tags: [memories]
+      operationId: updateMemory
+      summary: Correct, pause, resume, or accept a suggestion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMemoryRequest' }
+      responses:
+        '200':
+          description: The updated memory
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Memory' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [memories]
+      operationId: deleteMemory
+      description: Deletes the row and its embedding. Also how a suggestion is dismissed.
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /assistants:
+    get:
+      tags: [assistants]
+      operationId: listAssistants
+      responses:
+        '200':
+          description: Built-in assistants first, then the user's own by name
+          content:
+            application/json:
+              schema: 
+                type: array
+                items: { $ref: '#/components/schemas/Assistant' }
+        '401': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [assistants]
+      operationId: createAssistant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAssistantRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assistant' }
+        '400': { $ref: '#/components/responses/Problem' }
+
+  /assistants/{assistantId}:
+    parameters:
+      - $ref: '#/components/parameters/AssistantId'
+    get:
+      tags: [assistants]
+      operationId: getAssistant
+      responses:
+        '200':
+          description: The assistant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assistant' }
+        '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [assistants]
+      operationId: updateAssistant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAssistantRequest' }
+      responses:
+        '200':
+          description: The updated assistant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assistant' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403':
+          description: Built-in assistants can't be changed (`FORBIDDEN`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [assistants]
+      operationId: deleteAssistant
+      description: Chats that used it stay, and continue with the general assistant.
+      responses:
+        '204': { description: Deleted }
+        '403':
+          description: Built-in assistants can't be deleted (`FORBIDDEN`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /usage:
+    get:
+      tags: [settings]
+      operationId: getUsage
+      summary: Answers and tokens per model
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 365, default: 30 }
+      responses:
+        '200':
+          description: Usage since `from`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsageSummary' }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /account/export:
+    get:
+      tags: [settings]
+      operationId: exportAccount
+      summary: Download everything stored for the user as JSON
+      description: Uploaded files are listed, but their contents are not included.
+      responses:
+        '200':
+          description: The export. `Content-Disposition` names a file.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountExport' }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /account:
+    delete:
+      tags: [settings]
+      operationId: deleteAccount
+      summary: Delete the user and everything they stored, and end the session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeleteAccountRequest' }
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403':
+          description: The password is wrong (`FORBIDDEN`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
 
   /conversations:
     get:
@@ -749,6 +996,16 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    MemoryId:
+      name: memoryId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AssistantId:
+      name: assistantId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ExecutionId:
       name: executionId
       in: path
@@ -896,7 +1153,9 @@ components:
       type: object
       properties:
         title: { type: string, maxLength: 200 }
-        modelId: { type: string }
+        modelId:
+          type: string
+          description: Defaults to the assistant's model, then the user's default, then the server's
         assistantId: { type: string, format: uuid }
         projectId: { type: string, format: uuid }
         isTemporary: { type: boolean, default: false }
@@ -910,6 +1169,10 @@ components:
         defaultModelId:
           type: string
           description: Model for the next answers. Unknown ids fail with `MODEL_NOT_FOUND`.
+        assistantId:
+          type: [string, 'null']
+          format: uuid
+          description: Assistant for the next answers. Null is the general assistant. The model stays.
     ConversationSearchHit:
       type: object
       required: [conversation, snippet, messageId]
@@ -971,6 +1234,182 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 80 }
         instructions: { type: string, maxLength: 4000 }
+
+    # ---------- Settings, memories and assistants ----------
+    UpdateUserRequest:
+      type: object
+      required: [displayName]
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+    UserSettings:
+      type: object
+      required: [customInstructions, defaultModelId, memoryEnabled, updatedAt]
+      properties:
+        customInstructions:
+          type: string
+          description: Added to the context of every chat. Empty when not set.
+        defaultModelId:
+          type: [string, 'null']
+          description: Model for new chats. Null uses the server's default.
+        memoryEnabled:
+          type: boolean
+          description: |
+            The global switch. When false, no memory is added to a prompt, and none is saved or
+            suggested from a chat. Existing memories are kept, and can still be managed by hand.
+        updatedAt: { type: string, format: date-time }
+    UpdateSettingsRequest:
+      type: object
+      minProperties: 1
+      properties:
+        customInstructions: { type: string, maxLength: 4000 }
+        defaultModelId:
+          type: [string, 'null']
+          description: Unknown ids fail with `MODEL_NOT_FOUND`
+        memoryEnabled: { type: boolean }
+    MemoryOrigin:
+      type: string
+      enum: [explicit, extracted]
+      description: |
+        - `explicit`: the user added it, or asked for it in a chat ("remember that...").
+        - `extracted`: the server proposed it after a chat.
+    MemoryStatus:
+      type: string
+      enum: [candidate, active, disabled]
+      description: |
+        - `candidate`: a suggestion. Never used until the user accepts it.
+        - `active`: used when it is relevant to the request.
+        - `disabled`: paused by the user. Kept, but never used.
+    Memory:
+      type: object
+      required: [id, content, origin, status, source, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        content: { type: string }
+        origin: { $ref: '#/components/schemas/MemoryOrigin' }
+        status: { $ref: '#/components/schemas/MemoryStatus' }
+        source:
+          oneOf: [{ $ref: '#/components/schemas/MemorySource' }, { type: 'null' }]
+          description: The chat it came from. Null when added by hand, or when that chat was deleted.
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MemorySource:
+      type: object
+      required: [conversationId, title]
+      properties:
+        conversationId: { type: string, format: uuid }
+        title: { type: string }
+    CreateMemoryRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 500 }
+    UpdateMemoryRequest:
+      type: object
+      minProperties: 1
+      properties:
+        content: { type: string, minLength: 1, maxLength: 500 }
+        status:
+          type: string
+          enum: [active, disabled]
+          description: A memory can't become a suggestion again
+    ToolName:
+      type: string
+      enum: [web_search, read_page, document_search, save_note]
+    Assistant:
+      type: object
+      description: |
+        A named set of instructions with an optional model and a tool policy. A chat without an
+        `assistantId` uses the general assistant, which is not in the list.
+      required: [id, name, description, instructions, defaultModelId, allowedTools, builtIn, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        instructions: { type: string }
+        defaultModelId:
+          type: [string, 'null']
+          description: Model for new chats with this assistant. Null uses the user's default.
+        allowedTools:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ToolName' }
+          description: Enforced by the server. Tools not listed are never offered to the model.
+        builtIn: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreateAssistantRequest:
+      type: object
+      required: [name, instructions]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        description: { type: string, maxLength: 160 }
+        instructions: { type: string, minLength: 1, maxLength: 4000 }
+        defaultModelId: { type: [string, 'null'] }
+        allowedTools:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ToolName' }
+          description: Defaults to none
+    UpdateAssistantRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        description: { type: string, maxLength: 160 }
+        instructions: { type: string, minLength: 1, maxLength: 4000 }
+        defaultModelId: { type: [string, 'null'] }
+        allowedTools:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ToolName' }
+    ModelUsage:
+      type: object
+      required: [modelId, answers, promptTokens, completionTokens]
+      properties:
+        modelId: { type: string }
+        answers: { type: integer, minimum: 0 }
+        promptTokens: { type: integer, minimum: 0 }
+        completionTokens: { type: integer, minimum: 0 }
+    UsageSummary:
+      type: object
+      required: [from, models]
+      properties:
+        from: { type: string, format: date-time }
+        models:
+          type: array
+          description: Models with at least one answer, most answers first
+          items: { $ref: '#/components/schemas/ModelUsage' }
+    AccountExport:
+      type: object
+      required: [version, exportedAt, user, settings, projects, documents, assistants, memories, conversations]
+      properties:
+        version: { type: integer, const: 1 }
+        exportedAt: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/User' }
+        settings: { $ref: '#/components/schemas/UserSettings' }
+        projects: { type: array, items: { $ref: '#/components/schemas/Project' } }
+        documents: { type: array, items: { $ref: '#/components/schemas/Document' } }
+        assistants:
+          type: array
+          description: The user's own, without the built-in ones
+          items: { $ref: '#/components/schemas/Assistant' }
+        memories: { type: array, items: { $ref: '#/components/schemas/Memory' } }
+        conversations:
+          type: array
+          items:
+            type: object
+            required: [conversation, messages]
+            properties:
+              conversation: { $ref: '#/components/schemas/Conversation' }
+              messages:
+                type: array
+                description: Every version of every message
+                items: { $ref: '#/components/schemas/Message' }
+    DeleteAccountRequest:
+      type: object
+      required: [password]
+      properties:
+        password: { type: string, minLength: 1 }
 
     # ---------- Documents ----------
     DocumentStatus:
@@ -1237,6 +1676,10 @@ components:
           oneOf: [{ $ref: '#/components/schemas/ContextManifest' }, { type: 'null' }]
           description: Null until `generation_started`
         promptVersion: { type: [string, 'null'], description: 'For example "system/general@v3"' }
+        assistantId:
+          type: [string, 'null']
+          format: uuid
+          description: The assistant that answered. Null is the general one.
         options:
           oneOf: [{ $ref: '#/components/schemas/GenerationOptions' }, { type: 'null' }]
         truncation:

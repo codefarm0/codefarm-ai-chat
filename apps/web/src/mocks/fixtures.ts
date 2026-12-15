@@ -134,3 +134,28 @@ export const attachmentAnswer = (names: string[]) => `I used the ${names.length 
 ${names.map((name, i) => `- **${name}** [${i + 1}]`).join('\n')}
 
 This is the mock API, so the files weren't really read. Only this chat can use them.`
+
+// ---------- Settings, memory and assistants (F4) ----------
+
+export const ASSISTANT_TUTOR_ID = '00000000-0000-4000-8000-0000000000e1'
+export const ASSISTANT_COACH_ID = '00000000-0000-4000-8000-0000000000e2'
+export const ASSISTANT_REVIEWER_ID = '00000000-0000-4000-8000-0000000000e3'
+
+export const CUSTOM_INSTRUCTIONS =
+  "I'm a backend engineer learning Spring AI. Prefer Java 25 and Spring Boot 4 examples, keep answers concise, and point out trade-offs."
+
+export const TUTOR_ANSWER = `Good topic. Before I explain, one question: **what do you think has to happen when a consumer disappears for two seconds and comes back?**
+
+Here's a hint. The broker decides who owns each partition, and it needs some way to recognise a consumer it has already met.
+
+Tell me your guess, even a rough one, and we'll build on it.`
+
+export const COACH_ANSWER = `Let's treat this as an interview. I'll play the interviewer, and you drive.
+
+**Question 1:** What would you ask me before you start designing? Aim for three questions, and say why each answer would change your design.
+
+I'll give you feedback at the end on requirements, design, depth and communication.`
+
+export const MEMORY_SAVED_ANSWER = "Got it, I'll remember that. You can change or delete it under **Settings → Personalisation**."
+export const MEMORY_OFF_ANSWER = "I can't save that, because memory is turned off. You can turn it on under **Settings → Personalisation**."
+export const MEMORY_TEMPORARY_ANSWER = "I can't save that here, because temporary chats never create memories. Ask me again in a normal chat."

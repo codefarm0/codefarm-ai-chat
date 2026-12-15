@@ -9,10 +9,13 @@
  */
 import { applyEvent, initialAnswer, messageStatusFor, type AnswerState } from '@/api/accumulate'
 import type { AttachmentPart, ErrorCode, GenerationEvent, SseEventName, SseEventPayloads } from '@/api/types'
+import type { ToolName } from '@/api/types'
 import { isTerminalEvent } from '@/api/types'
 import type { Db } from '../db'
 import { touch } from '../db'
 import { attachmentsIn, buildManifest, truncationFor } from '../manifest'
+import { addMemory, canRemember, sameMemory, suggestionFrom } from '../memory'
+import { plainText } from '../search'
 
 type Payload<K extends SseEventName> = Omit<SseEventPayloads[K], 'v'>
 export type Decision = 'approved' | 'rejected' | 'expired'
@@ -30,6 +33,14 @@ export interface ScenarioContext {
   readonly estimatedPromptTokens: number
   /** Files sent with the message being answered. */
   readonly attachments: AttachmentPart[]
+  /** The user's message as plain text. */
+  readonly requestText: string
+  /** Null for the general assistant. */
+  readonly assistantId: string | null
+  /** The assistant's tool policy. The general assistant may use every tool. */
+  canUse(tool: ToolName): boolean
+  /** Saves a memory the user asked for, unless memory is off or the chat is temporary. */
+  remember(content: string): 'saved' | 'off' | 'temporary'
   /** A new UUID that is the same every time this generation is replayed (for tool executions). */
   newId(): string
   emit<K extends SseEventName>(event: K, data: Payload<K>): void
@@ -168,6 +179,8 @@ export class SimulatorEngine {
     const model = this.db.models.find((m) => m.id === generation.modelId)!
     const manifest = buildManifest(this.db, generation, run.key)
     const request = this.db.messages.get(this.db.messages.get(generation.assistantMessageId)?.parentMessageId ?? '')
+    const requestText = plainText(request?.content ?? [])
+    const assistant = generation.assistantId ? this.db.assistants.get(generation.assistantId) : undefined
     let nextId = 1
     let idCounter = 0
     /** True while re-running the part of the scenario that was saved before a refresh. */
@@ -208,6 +221,23 @@ export class SimulatorEngine {
       contextWindow: model.contextWindow,
       estimatedPromptTokens: manifest.estimatedPromptTokens,
       attachments: request ? attachmentsIn([request]) : [],
+      requestText,
+      assistantId: generation.assistantId ?? null,
+      canUse: (tool) => !assistant || assistant.allowedTools.includes(tool),
+      remember: (content) => {
+        // After a refresh the outcome is read back from the event log, not decided again.
+        if (replaying()) {
+          const done = run.answer.content.find((p) => p.type === 'tool_call' && p.name === 'save_memory')
+          if (done) return 'saved'
+        }
+        const { conversationId } = generation
+        if (!this.db.settings.memoryEnabled) return 'off'
+        if (!canRemember(this.db, conversationId)) return 'temporary'
+        const existing = sameMemory(this.db, content)
+        if (existing) existing.status = 'active'
+        else addMemory(this.db, { content, origin: 'explicit', status: 'active', sourceConversationId: conversationId })
+        return 'saved'
+      },
       newId: () => `${run.id.slice(0, 24)}${(++idCounter).toString(16).padStart(12, '0')}`,
       emit,
       sleep,
@@ -253,7 +283,14 @@ export class SimulatorEngine {
     try {
       emit('generation_queued', { generationId: run.id, position: 0 })
       await scenario(ctx)
-      if (!run.done) emit('generation_completed', { generationId: run.id, finishReason: 'stop' })
+      if (!run.done) {
+        // Stands in for the background job that looks for things worth remembering.
+        const idea = suggestionFrom(requestText)
+        if (idea && !replaying() && canRemember(this.db, generation.conversationId) && !sameMemory(this.db, idea)) {
+          addMemory(this.db, { content: idea, origin: 'extracted', status: 'candidate', sourceConversationId: generation.conversationId })
+        }
+        emit('generation_completed', { generationId: run.id, finishReason: 'stop' })
+      }
     } catch (err) {
       if (err instanceof Cancelled) emit('generation_cancelled', { generationId: run.id })
       else if (!(err instanceof Stopped)) {
