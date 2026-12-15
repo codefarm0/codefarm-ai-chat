@@ -1,8 +1,21 @@
 /** Plain async calls for the chat actions. Components wrap them with state as needed. */
 import { api, ApiError, unwrap } from './client'
-import type { CreateProjectRequest, FeedbackRating, LoginRequest, RegisterRequest, UpdateConversationRequest, UpdateProjectRequest } from './types'
+import type {
+  CreateAssistantRequest,
+  CreateMemoryRequest,
+  CreateProjectRequest,
+  FeedbackRating,
+  LoginRequest,
+  RegisterRequest,
+  UpdateAssistantRequest,
+  UpdateConversationRequest,
+  UpdateMemoryRequest,
+  UpdateProjectRequest,
+  UpdateSettingsRequest,
+  UpdateUserRequest,
+} from './types'
 
-export const createConversation = (body: { modelId?: string; isTemporary?: boolean; projectId?: string } = {}) =>
+export const createConversation = (body: { modelId?: string; isTemporary?: boolean; projectId?: string; assistantId?: string } = {}) =>
   unwrap(api.POST('/conversations', { body }))
 
 export const updateConversation = (conversationId: string, body: UpdateConversationRequest) =>
@@ -20,9 +33,32 @@ export async function exportConversation(conversationId: string, format: ExportF
     parseAs: 'blob',
   })
   if (!response.ok || !data) throw new ApiError(response.status, error as never)
-  const name = /filename="?([^";]+)"?/.exec(response.headers.get('Content-Disposition') ?? '')?.[1]
-  return { blob: data as Blob, fileName: name ?? (format === 'json' ? 'conversation.json' : 'conversation.md') }
+  return { blob: data as Blob, fileName: fileNameOf(response) ?? (format === 'json' ? 'conversation.json' : 'conversation.md') }
 }
+
+const fileNameOf = (response: Response) => /filename="?([^";]+)"?/.exec(response.headers.get('Content-Disposition') ?? '')?.[1]
+
+export async function exportAccount() {
+  const { data, error, response } = await api.GET('/account/export', { parseAs: 'blob' })
+  if (!response.ok || !data) throw new ApiError(response.status, error as never)
+  return { blob: data as Blob, fileName: fileNameOf(response) ?? 'codefarm-ai-export.json' }
+}
+
+export const deleteAccount = (password: string) => unwrap(api.DELETE('/account', { body: { password } }))
+export const updateCurrentUser = (body: UpdateUserRequest) => unwrap(api.PATCH('/auth/me', { body }))
+export const updateSettings = (body: UpdateSettingsRequest) => unwrap(api.PATCH('/settings', { body }))
+
+export const createMemory = (body: CreateMemoryRequest) => unwrap(api.POST('/memories', { body }))
+export const updateMemory = (memoryId: string, body: UpdateMemoryRequest) =>
+  unwrap(api.PATCH('/memories/{memoryId}', { params: { path: { memoryId } }, body }))
+export const deleteMemory = (memoryId: string) => unwrap(api.DELETE('/memories/{memoryId}', { params: { path: { memoryId } } }))
+export const deleteAllMemories = () => unwrap(api.DELETE('/memories'))
+
+export const createAssistant = (body: CreateAssistantRequest) => unwrap(api.POST('/assistants', { body }))
+export const updateAssistant = (assistantId: string, body: UpdateAssistantRequest) =>
+  unwrap(api.PATCH('/assistants/{assistantId}', { params: { path: { assistantId } }, body }))
+export const deleteAssistant = (assistantId: string) =>
+  unwrap(api.DELETE('/assistants/{assistantId}', { params: { path: { assistantId } } }))
 
 export const sendMessage = (conversationId: string, text: string, clientMessageId: string, attachmentIds: string[] = []) =>
   unwrap(

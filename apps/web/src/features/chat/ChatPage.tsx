@@ -1,8 +1,9 @@
 import { Archive, Folder, Menu, MessageCircleDashed, SquarePen } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, type ReactNode } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
-import { useConversation, useProjects, useThread } from '@/api/queries'
+import { assistantsQuery, useAssistants, useConversation, useProjects, useSettings, useThread } from '@/api/queries'
 import type { Conversation } from '@/api/types'
 import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
@@ -10,6 +11,8 @@ import { cn } from '@/lib/utils'
 import { NEW_CHAT, useComposerStore } from '@/stores/composer'
 import { useStreamStore } from '@/stores/streams'
 import { toast, toastError } from '@/stores/toast'
+import { AssistantPicker } from '../assistants/AssistantPicker'
+import { NewChatAssistants } from '../assistants/NewChatAssistants'
 import { ConversationMenu } from '../conversations/ConversationMenu'
 import { useConversationActions } from '../conversations/useConversationActions'
 import { ContextButton, Inspector } from '../inspector/Inspector'
@@ -23,30 +26,30 @@ import { ModelPicker } from './ModelPicker'
 import { useChatActions } from './useChatActions'
 import { isActive } from './useAnswer'
 
-const STARTERS = [
+const STARTERS: Array<{ title: string; body: string; assistant?: string }> = [
   { title: 'Explain it step by step', body: 'How does the Spring AI tool-calling loop work?' },
   { title: 'Review my code', body: 'Paste a Java class and get feedback on design and bugs.' },
   { title: 'Quiz me', body: 'Five questions on pgvector indexes, with explanations.' },
-  { title: 'Compare two options', body: 'When should I pick WebFlux over virtual threads?' },
+  { title: 'Mock interview', body: 'Design a URL shortener, with feedback at the end.', assistant: 'Interview Coach' },
 ]
 
 /**
- * Desktop: model chip, centred title, actions. Phone (Mobile mockup): menu, title with the
+ * Desktop: assistant and model, centred title, actions. Phone (Mobile mockup): menu, title with the
  * model as a subtitle, new chat.
  */
 function Header({ title, model, mobileModel, actions }: { title?: ReactNode; model: ReactNode; mobileModel: ReactNode; actions?: ReactNode }) {
   const { openMenu } = useOutletContext<LayoutContext>()
   return (
-    <header className="flex min-h-14 items-center gap-1.5 border-b border-border-subtle px-2 py-1.5 md:min-h-16 md:gap-2 md:px-6 md:py-2.5">
+    <header className="@container flex min-h-14 items-center gap-1.5 border-b border-border-subtle px-2 py-1.5 md:min-h-16 md:gap-2 md:px-6 md:py-2.5">
       <button type="button" aria-label="Open menu" data-menu-button onClick={openMenu} className="flex size-11 shrink-0 items-center justify-center rounded-[10px] hover:bg-muted md:hidden">
         <Menu className="size-5" aria-hidden />
       </button>
-      <div className="hidden w-[220px] shrink-0 md:block">{model}</div>
+      <div className="hidden shrink-0 items-center gap-2 md:flex">{model}</div>
       <div className="flex min-w-0 flex-1 flex-col items-center">
         {title}
-        <div className="max-w-full md:hidden">{mobileModel}</div>
+        <div className="flex max-w-full items-center justify-center md:hidden">{mobileModel}</div>
       </div>
-      <div className="hidden w-[220px] shrink-0 items-center justify-end md:flex">{actions}</div>
+      <div className="hidden shrink-0 items-center justify-end md:flex">{actions}</div>
       <Link to="/" aria-label="New chat" className="flex size-11 shrink-0 items-center justify-center rounded-[10px] hover:bg-muted md:hidden">
         <SquarePen className="size-5" aria-hidden />
       </Link>
@@ -75,7 +78,21 @@ function TemporaryToggle() {
 
 function Welcome({ onSend, sending }: { onSend: (text: string) => void; sending: boolean }) {
   const setDraft = useComposerStore((s) => s.setDraft)
+  const setNewChat = useComposerStore((s) => s.setNewChat)
+  const queryClient = useQueryClient()
   const temporary = useComposerStore((s) => s.newChat.temporary)
+  const start = (s: (typeof STARTERS)[number]) => {
+    setDraft(NEW_CHAT, s.body)
+    if (!s.assistant) return
+    // Waits for the list if it is still loading. Without it, the starter is just text.
+    void queryClient
+      .ensureQueryData(assistantsQuery)
+      .then((list) => {
+        const assistant = list.find((a) => a.builtIn && a.name === s.assistant)
+        if (assistant) setNewChat({ assistantId: assistant.id, modelId: undefined })
+      })
+      .catch(() => {})
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-6 pb-12 sm:px-6 sm:pt-8">
       {/* m-auto centres when there is room and scrolls from the top when there isn't */}
@@ -92,9 +109,10 @@ function Welcome({ onSend, sending }: { onSend: (text: string) => void; sending:
           <p className="text-[15px] text-muted-foreground">
             {temporary
               ? 'It won’t appear in your history or search, creates no memories, and is deleted 24 hours after your last message.'
-              : 'Ask anything about Spring, system design or your own code.'}
+              : 'Ask anything, or pick an assistant that works the way you want to learn.'}
           </p>
         </div>
+        <NewChatAssistants />
         <div className="flex justify-center md:hidden">
           <TemporaryToggle />
         </div>
@@ -112,7 +130,7 @@ function Welcome({ onSend, sending }: { onSend: (text: string) => void; sending:
             <button
               key={s.title}
               type="button"
-              onClick={() => setDraft(NEW_CHAT, s.body)}
+              onClick={() => start(s)}
               className="flex min-h-[76px] flex-col items-start gap-1 rounded-[14px] border border-border-subtle bg-background px-4 py-3.5 text-left hover:border-border"
             >
               <span className="text-sm font-semibold">{s.title}</span>
@@ -174,10 +192,14 @@ export function ChatPage() {
   const conversation = useConversation(conversationId)
   const thread = useThread(conversationId)
   const { send, stop, follow } = useChatActions()
-  const { setModel } = useConversationActions()
+  const { setModel, setAssistant } = useConversationActions()
   const pending = useComposerStore((s) => (conversationId ? s.pending[conversationId] : undefined))
   const creating = useComposerStore((s) => s.pending[NEW_CHAT] !== undefined)
-  const newChatModel = useComposerStore((s) => s.newChat.modelId)
+  const newChat = useComposerStore((s) => s.newChat)
+  const assistants = useAssistants().data
+  const settings = useSettings().data
+  // The same order as the server: picked here, then the assistant's, then the user's default.
+  const newChatModel = newChat.modelId ?? assistants?.find((a) => a.id === newChat.assistantId)?.defaultModelId ?? settings?.defaultModelId ?? undefined
   const setNewChat = useComposerStore((s) => s.setNewChat)
 
   const messages = thread.data?.messages ?? []
@@ -238,6 +260,12 @@ export function ChatPage() {
       () => toastError('Couldn’t change the model. Try again.'),
     )
   }
+  const changeAssistant = (assistantId: string | null) => {
+    void setAssistant(conversationId, assistantId).then(
+      () => toast(`Next answers come from ${assistants?.find((a) => a.id === assistantId)?.name ?? 'General'}`),
+      () => toastError('Couldn’t change the assistant. Try again.'),
+    )
+  }
   const approval = lastActive ? lastLive?.answer.pendingApproval : undefined
   const lastAnswer = messages.findLast((m) => m.role === 'assistant')
   return (
@@ -253,8 +281,22 @@ export function ChatPage() {
               {c?.projectId && <ProjectLink projectId={c.projectId} />}
             </>
           }
-          model={c && <ModelPicker value={c.defaultModelId} onChange={changeModel} />}
-          mobileModel={c && <ModelPicker value={c.defaultModelId} onChange={changeModel} variant="subtitle" />}
+          model={
+            c && (
+              <>
+                <AssistantPicker value={c.assistantId ?? null} onChange={changeAssistant} />
+                <ModelPicker value={c.defaultModelId} onChange={changeModel} />
+              </>
+            )
+          }
+          mobileModel={
+            c && (
+              <>
+                <AssistantPicker value={c.assistantId ?? null} onChange={changeAssistant} variant="subtitle" />
+                <ModelPicker value={c.defaultModelId} onChange={changeModel} variant="subtitle" />
+              </>
+            )
+          }
           actions={
             c && (
               <>

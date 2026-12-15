@@ -1,7 +1,7 @@
 /** Under the hood: what went into an answer, how long it took, and what it cited. */
 import { AlertTriangle, Check, Copy, X } from 'lucide-react'
 import { useState } from 'react'
-import { useGenerationDetails } from '@/api/queries'
+import { useAssistants, useGenerationDetails } from '@/api/queries'
 import type { CitationPart, Generation, Message } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -103,7 +103,9 @@ function Stats({ g }: { g: Generation }) {
 
 function RequestDetails({ g }: { g: Generation }) {
   const [copied, setCopied] = useState(false)
+  const assistant = useAssistants().data?.find((a) => a.id === g.assistantId)
   const rows = [
+    ['assistant', g.assistantId ? (assistant?.name ?? 'deleted') : 'General'],
     ['model', g.options?.runtimeModel ?? g.modelId],
     ['num_ctx', g.options?.numCtx],
     ['keep_alive', g.options?.keepAlive],

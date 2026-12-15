@@ -82,6 +82,151 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        patch: operations["updateCurrentUser"];
+        trace?: never;
+    };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Only the fields sent are changed, because each control saves on its own. */
+        patch: operations["updateSettings"];
+        trace?: never;
+    };
+    "/memories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every memory, suggestions included. The list is small, so the client filters it. */
+        get: operations["listMemories"];
+        put?: never;
+        /** Add a memory by hand. It is active at once. */
+        post: operations["createMemory"];
+        /** Delete every memory and suggestion */
+        delete: operations["deleteAllMemories"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memories/{memoryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memoryId: components["parameters"]["MemoryId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Deletes the row and its embedding. Also how a suggestion is dismissed. */
+        delete: operations["deleteMemory"];
+        options?: never;
+        head?: never;
+        /** Correct, pause, resume, or accept a suggestion */
+        patch: operations["updateMemory"];
+        trace?: never;
+    };
+    "/assistants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAssistants"];
+        put?: never;
+        post: operations["createAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assistants/{assistantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assistantId: components["parameters"]["AssistantId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getAssistant"];
+        put?: never;
+        post?: never;
+        /** @description Chats that used it stay, and continue with the general assistant. */
+        delete: operations["deleteAssistant"];
+        options?: never;
+        head?: never;
+        patch: operations["updateAssistant"];
+        trace?: never;
+    };
+    "/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Answers and tokens per model */
+        get: operations["getUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download everything stored for the user as JSON
+         * @description Uploaded files are listed, but their contents are not included.
+         */
+        get: operations["exportAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete the user and everything they stored, and end the session */
+        delete: operations["deleteAccount"];
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -612,6 +757,7 @@ export interface components {
         };
         CreateConversationRequest: {
             title?: string;
+            /** @description Defaults to the assistant's model, then the user's default, then the server's */
             modelId?: string;
             /** Format: uuid */
             assistantId?: string;
@@ -627,6 +773,11 @@ export interface components {
             projectId?: string | null;
             /** @description Model for the next answers. Unknown ids fail with `MODEL_NOT_FOUND`. */
             defaultModelId?: string;
+            /**
+             * Format: uuid
+             * @description Assistant for the next answers. Null is the general assistant. The model stays.
+             */
+            assistantId?: string | null;
         };
         ConversationSearchHit: {
             conversation: components["schemas"]["Conversation"];
@@ -673,6 +824,140 @@ export interface components {
         UpdateProjectRequest: {
             name?: string;
             instructions?: string;
+        };
+        UpdateUserRequest: {
+            displayName: string;
+        };
+        UserSettings: {
+            /** @description Added to the context of every chat. Empty when not set. */
+            customInstructions: string;
+            /** @description Model for new chats. Null uses the server's default. */
+            defaultModelId: string | null;
+            /**
+             * @description The global switch. When false, no memory is added to a prompt, and none is saved or
+             *     suggested from a chat. Existing memories are kept, and can still be managed by hand.
+             */
+            memoryEnabled: boolean;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        UpdateSettingsRequest: {
+            customInstructions?: string;
+            /** @description Unknown ids fail with `MODEL_NOT_FOUND` */
+            defaultModelId?: string | null;
+            memoryEnabled?: boolean;
+        };
+        /**
+         * @description - `explicit`: the user added it, or asked for it in a chat ("remember that...").
+         *     - `extracted`: the server proposed it after a chat.
+         * @enum {string}
+         */
+        MemoryOrigin: "explicit" | "extracted";
+        /**
+         * @description - `candidate`: a suggestion. Never used until the user accepts it.
+         *     - `active`: used when it is relevant to the request.
+         *     - `disabled`: paused by the user. Kept, but never used.
+         * @enum {string}
+         */
+        MemoryStatus: "candidate" | "active" | "disabled";
+        Memory: {
+            /** Format: uuid */
+            id: string;
+            content: string;
+            origin: components["schemas"]["MemoryOrigin"];
+            status: components["schemas"]["MemoryStatus"];
+            /** @description The chat it came from. Null when added by hand, or when that chat was deleted. */
+            source: components["schemas"]["MemorySource"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MemorySource: {
+            /** Format: uuid */
+            conversationId: string;
+            title: string;
+        };
+        CreateMemoryRequest: {
+            content: string;
+        };
+        UpdateMemoryRequest: {
+            content?: string;
+            /**
+             * @description A memory can't become a suggestion again
+             * @enum {string}
+             */
+            status?: "active" | "disabled";
+        };
+        /** @enum {string} */
+        ToolName: "web_search" | "read_page" | "document_search" | "save_note";
+        /**
+         * @description A named set of instructions with an optional model and a tool policy. A chat without an
+         *     `assistantId` uses the general assistant, which is not in the list.
+         */
+        Assistant: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            instructions: string;
+            /** @description Model for new chats with this assistant. Null uses the user's default. */
+            defaultModelId: string | null;
+            /** @description Enforced by the server. Tools not listed are never offered to the model. */
+            allowedTools: components["schemas"]["ToolName"][];
+            builtIn: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CreateAssistantRequest: {
+            name: string;
+            description?: string;
+            instructions: string;
+            defaultModelId?: string | null;
+            /** @description Defaults to none */
+            allowedTools?: components["schemas"]["ToolName"][];
+        };
+        UpdateAssistantRequest: {
+            name?: string;
+            description?: string;
+            instructions?: string;
+            defaultModelId?: string | null;
+            allowedTools?: components["schemas"]["ToolName"][];
+        };
+        ModelUsage: {
+            modelId: string;
+            answers: number;
+            promptTokens: number;
+            completionTokens: number;
+        };
+        UsageSummary: {
+            /** Format: date-time */
+            from: string;
+            /** @description Models with at least one answer, most answers first */
+            models: components["schemas"]["ModelUsage"][];
+        };
+        AccountExport: {
+            /** @constant */
+            version: 1;
+            /** Format: date-time */
+            exportedAt: string;
+            user: components["schemas"]["User"];
+            settings: components["schemas"]["UserSettings"];
+            projects: components["schemas"]["Project"][];
+            documents: components["schemas"]["Document"][];
+            /** @description The user's own, without the built-in ones */
+            assistants: components["schemas"]["Assistant"][];
+            memories: components["schemas"]["Memory"][];
+            conversations: {
+                conversation: components["schemas"]["Conversation"];
+                /** @description Every version of every message */
+                messages: components["schemas"]["Message"][];
+            }[];
+        };
+        DeleteAccountRequest: {
+            password: string;
         };
         /** @enum {string} */
         DocumentStatus: "processing" | "ready" | "failed";
@@ -935,6 +1220,11 @@ export interface components {
             contextManifest?: components["schemas"]["ContextManifest"] | null;
             /** @description For example "system/general@v3" */
             promptVersion?: string | null;
+            /**
+             * Format: uuid
+             * @description The assistant that answered. Null is the general one.
+             */
+            assistantId?: string | null;
             options?: components["schemas"]["GenerationOptions"] | null;
             /**
              * @description `suspected` when Ollama counted far fewer prompt tokens than were estimated, which
@@ -1147,6 +1437,8 @@ export interface components {
         MessageId: string;
         ProjectId: string;
         DocumentId: string;
+        MemoryId: string;
+        AssistantId: string;
         ExecutionId: string;
     };
     requestBodies: never;
@@ -1263,6 +1555,415 @@ export interface operations {
                 };
             };
             401: components["responses"]["Problem"];
+        };
+    };
+    updateCurrentUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+        };
+    };
+    getSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettings"];
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettings"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+        };
+    };
+    listMemories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Memories, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    createMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMemoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            /** @description The same memory already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteAllMemories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    deleteMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memoryId: components["parameters"]["MemoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memoryId: components["parameters"]["MemoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMemoryRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated memory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listAssistants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Built-in assistants first, then the user's own by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assistant"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    createAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assistant"];
+                };
+            };
+            400: components["responses"]["Problem"];
+        };
+    };
+    getAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assistantId: components["parameters"]["AssistantId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assistant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assistant"];
+                };
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    deleteAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assistantId: components["parameters"]["AssistantId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Built-in assistants can't be deleted (`FORBIDDEN`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assistantId: components["parameters"]["AssistantId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated assistant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assistant"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            /** @description Built-in assistants can't be changed (`FORBIDDEN`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    getUsage: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Usage since `from` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageSummary"];
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    exportAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The export. `Content-Disposition` names a file. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountExport"];
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    deleteAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            /** @description The password is wrong (`FORBIDDEN`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     listConversations: {

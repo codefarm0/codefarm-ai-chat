@@ -3,52 +3,19 @@
  * browser first, then the server's problem details are shown as they come.
  */
 import { useQueryClient } from '@tanstack/react-query'
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
-import { ApiError } from '@/api/client'
 import { login, register } from '@/api/mutations'
 import { queryKeys, useCurrentUser } from '@/api/queries'
 import type { User } from '@/api/types'
+import { Field } from '@/components/Field'
 import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
+import { errorMessage } from '@/lib/errorMessage'
 import { safeNext } from '../layout/AppLayout'
 
 export const MIN_PASSWORD = 12
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-function Field({
-  label,
-  error,
-  hint,
-  ...input
-}: { label: string; error?: string; hint?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
-  const id = useId()
-  const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(' ') || undefined
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[13px] font-medium">
-        {label}
-      </label>
-      <input
-        id={id}
-        aria-invalid={!!error}
-        aria-describedby={describedBy}
-        className="h-11 rounded-[var(--radius-control)] border border-input bg-surface px-3 text-[15px] outline-none focus:border-ring aria-[invalid=true]:border-danger-border"
-        {...input}
-      />
-      {hint && !error && (
-        <span id={`${id}-hint`} className="text-xs text-muted-foreground">
-          {hint}
-        </span>
-      )}
-      {error && (
-        <span id={`${id}-error`} className="text-xs text-danger-foreground">
-          {error}
-        </span>
-      )}
-    </div>
-  )
-}
 
 function AuthFrame({ title, subtitle, children, footer }: { title: string; subtitle: string; children: ReactNode; footer: ReactNode }) {
   return (
@@ -94,9 +61,6 @@ function FormError({ message }: { message: string | null }) {
   )
 }
 
-const serverMessage = (e: unknown) =>
-  e instanceof ApiError ? e.message : 'Couldn’t reach the server. Check your connection and try again.'
-
 export function LoginPage() {
   const me = useCurrentUser()
   const { next, done } = useSignedIn()
@@ -122,7 +86,7 @@ export function LoginPage() {
     try {
       await done(await login({ email: email.trim(), password, rememberMe }))
     } catch (err) {
-      setError(serverMessage(err))
+      setError(errorMessage(err))
       setBusy(false)
     }
   }
@@ -182,7 +146,7 @@ export function RegisterPage() {
     try {
       await done(await register({ displayName: displayName.trim(), email: email.trim(), password }))
     } catch (err) {
-      setError(serverMessage(err))
+      setError(errorMessage(err))
       setBusy(false)
     }
   }

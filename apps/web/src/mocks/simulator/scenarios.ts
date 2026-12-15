@@ -7,7 +7,14 @@ import {
   APPROVAL_ANSWER_EXPIRED,
   APPROVAL_ANSWER_REJECTED,
   attachmentAnswer,
+  ASSISTANT_COACH_ID,
+  ASSISTANT_TUTOR_ID,
   ATTACHMENT_SNIPPET,
+  COACH_ANSWER,
+  MEMORY_OFF_ANSWER,
+  MEMORY_SAVED_ANSWER,
+  MEMORY_TEMPORARY_ANSWER,
+  TUTOR_ANSWER,
   DOCUMENT_CITATIONS,
   DOCUMENTS_ANSWER,
   STREAM_ANSWER,
@@ -15,6 +22,8 @@ import {
   TOOL_FAILED_ANSWER,
   TOOLS_ANSWER,
 } from '../fixtures'
+import type { ToolName } from '@/api/types'
+import { rememberRequest } from '../memory'
 import type { ScenarioId } from '../settings'
 import type { Scenario, ScenarioContext } from './engine'
 
@@ -65,7 +74,40 @@ const attached: Scenario = async (ctx) => {
   usage(ctx, text, t0)
 }
 
-const normal: Scenario = (ctx) => (ctx.attachments.length > 0 ? attached(ctx) : answer(ctx, STREAM_ANSWER))
+/** "Remember that..." saves at once, and the user sees it happen as a tool card. */
+function rememberScenario(content: string): Scenario {
+  return async (ctx) => {
+    const t0 = Date.now()
+    started(ctx)
+    await ctx.sleep(500)
+    const executionId = ctx.newId()
+    const outcome = ctx.remember(content)
+    if (outcome === 'saved') {
+      ctx.emit('tool_call_requested', { executionId, name: 'save_memory', arguments: { content } })
+      ctx.emit('tool_call_started', { executionId, name: 'save_memory' })
+      ctx.emit('tool_call_completed', { executionId, name: 'save_memory', status: 'succeeded', durationMs: 40 })
+    }
+    const text = { saved: MEMORY_SAVED_ANSWER, off: MEMORY_OFF_ANSWER, temporary: MEMORY_TEMPORARY_ANSWER }[outcome]
+    await ctx.streamText('content', text)
+    usage(ctx, text, t0, 500)
+  }
+}
+
+const ASSISTANT_ANSWERS: Record<string, string> = { [ASSISTANT_TUTOR_ID]: TUTOR_ANSWER, [ASSISTANT_COACH_ID]: COACH_ANSWER }
+
+/** An ordinary answer, shaped by what was sent and which assistant is answering. */
+const normal: Scenario = (ctx) => {
+  const memory = rememberRequest(ctx.requestText)
+  if (memory) return rememberScenario(memory)(ctx)
+  if (ctx.attachments.length > 0) return attached(ctx)
+  return answer(ctx, ASSISTANT_ANSWERS[ctx.assistantId ?? ''] ?? STREAM_ANSWER)
+}
+
+/** The server never offers a tool outside the assistant's policy, so the model just answers. */
+const needs =
+  (tool: ToolName, scenario: Scenario): Scenario =>
+  (ctx) =>
+    ctx.canUse(tool) ? scenario(ctx) : normal(ctx)
 
 const reasoning: Scenario = async (ctx) => {
   const t0 = Date.now()
@@ -240,11 +282,11 @@ export const scenarios: Record<ScenarioId, Scenario> = {
   reasoning,
   queued,
   slow_first_token: slowFirstToken,
-  tools,
-  documents,
-  tool_failed: toolFailed,
-  approval: approvalScenario(),
-  approval_expires: approvalScenario(5000),
+  tools: needs('web_search', tools),
+  documents: needs('document_search', documents),
+  tool_failed: needs('read_page', toolFailed),
+  approval: needs('save_note', approvalScenario()),
+  approval_expires: needs('save_note', approvalScenario(5000)),
   drop_connection: dropConnection,
   interrupted,
   model_unavailable: modelUnavailable,

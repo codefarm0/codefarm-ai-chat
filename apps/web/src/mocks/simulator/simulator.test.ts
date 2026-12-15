@@ -10,7 +10,7 @@ import { applyEvent, initialAnswer, type AnswerState } from '@/api/accumulate'
 import { SseParser, type RawSseEvent } from '@/api/sse'
 import { isTerminalEvent, type GenerationEvent } from '@/api/types'
 import { assertSchema, assertSseEvent } from '@/test/contract'
-import { APPROVAL_ANSWER_APPROVED, APPROVAL_ANSWER_EXPIRED, APPROVAL_ANSWER_REJECTED, DOC_REFERENCE_ID, DOC_SCAN_ID, DOCUMENTS_ANSWER, PROJECT_INTERVIEW_ID, PROJECT_SPRING_ID, STREAM_ANSWER, TOOL_FAILED_ANSWER, TOOLS_ANSWER } from '../fixtures'
+import { APPROVAL_ANSWER_APPROVED, APPROVAL_ANSWER_EXPIRED, APPROVAL_ANSWER_REJECTED, DOC_REFERENCE_ID, DOC_SCAN_ID, DOCUMENTS_ANSWER, MEMORY_OFF_ANSWER, MEMORY_SAVED_ANSWER, MEMORY_TEMPORARY_ANSWER, PROJECT_INTERVIEW_ID, PROJECT_SPRING_ID, STREAM_ANSWER, TOOL_FAILED_ANSWER, TOOLS_ANSWER, TUTOR_ANSWER } from '../fixtures'
 import { createMockBackend, type MockBackend } from '../handlers'
 import { snapshot } from '../persist'
 import { resetMockSettings, setMockSettings, type ScenarioId } from '../settings'
@@ -1050,5 +1050,189 @@ describe('context manifest (F3)', () => {
     const g = await run('truncated')
     expect(g.truncation).toBe('suspected')
     expect(g.usage.promptTokens).toBe(8192)
+  })
+})
+
+describe('personalisation (F4)', () => {
+  type Layer = { kind: string; tokens: number; included?: number }
+  type Gen = { contextManifest: { layers: Layer[] }; promptVersion: string; assistantId: string | null; modelId: string }
+  type Mem = { id: string; content: string; status: string; origin: string; source: { title: string; conversationId: string } | null }
+  type Asst = { id: string; name: string; builtIn: boolean }
+
+  const call = <T>(method: string, path: string, body?: unknown) => json<T>(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) })
+  const memories = async () => {
+    const { body } = await call<Mem[]>('GET', '/memories')
+    body.forEach((m) => assertSchema('Memory', m))
+    return body
+  }
+  const assistant = async (name: string) => (await call<Asst[]>('GET', '/assistants')).body.find((a) => a.name === name)!
+
+  async function ask(text: string, conversation: object = {}) {
+    const c = await call<{ id: string }>('POST', '/conversations', conversation)
+    const { body } = await send(c.body.id, text)
+    const events = await (await openStream(body.generationId)).readToEnd()
+    assertWellFormedStream(events)
+    const g = await json<Gen>(`/generations/${body.generationId}`)
+    assertSchema('Generation', g.body)
+    return { id: c.body.id, g: g.body, answer: fold(events), layer: (kind: string) => g.body.contextManifest.layers.find((l) => l.kind === kind)! }
+  }
+
+  it('settings: reads, changes one field at a time, and rejects bad values', async () => {
+    const before = await call<{ customInstructions: string }>('GET', '/settings')
+    assertSchema('UserSettings', before.body)
+    const after = await call<{ customInstructions: string; memoryEnabled: boolean }>('PATCH', '/settings', { memoryEnabled: false })
+    assertSchema('UserSettings', after.body)
+    expect(after.body).toMatchObject({ customInstructions: before.body.customInstructions, memoryEnabled: false })
+
+    const tooLong = await call('PATCH', '/settings', { customInstructions: 'x'.repeat(4001) })
+    expect(tooLong.status).toBe(400)
+    assertSchema('ProblemDetails', tooLong.body)
+    expect((await call<{ code: string }>('PATCH', '/settings', { defaultModelId: 'nope' })).body.code).toBe('MODEL_NOT_FOUND')
+    const me = await call('PATCH', '/auth/me', { displayName: ' Sam ' })
+    assertSchema('User', me.body)
+    expect(me.body).toMatchObject({ displayName: 'Sam' })
+  })
+
+  it('memories: add, correct, pause, accept and delete', async () => {
+    const added = await call<Mem>('POST', '/memories', { content: 'Likes diagrams.' })
+    expect(added.status).toBe(201)
+    assertSchema('Memory', added.body)
+    expect(added.body).toMatchObject({ origin: 'explicit', status: 'active', source: null })
+    const duplicate = await call('POST', '/memories', { content: ' likes DIAGRAMS. ' })
+    expect(duplicate.status).toBe(409)
+    assertSchema('ProblemDetails', duplicate.body)
+
+    const path = `/memories/${added.body.id}`
+    expect((await call<Mem>('PATCH', path, { content: 'Likes sequence diagrams.' })).body.content).toBe('Likes sequence diagrams.')
+    expect((await call<Mem>('PATCH', path, { status: 'disabled' })).body.status).toBe('disabled')
+    expect((await call('PATCH', path, { status: 'candidate' })).status).toBe(400)
+
+    const suggestion = (await memories()).find((m) => m.status === 'candidate')!
+    expect(suggestion.source?.title).toBe('LLD: parking lot design')
+    expect((await call<Mem>('PATCH', `/memories/${suggestion.id}`, { status: 'active' })).body.status).toBe('active')
+
+    expect((await call('DELETE', path)).status).toBe(204)
+    expect((await call('DELETE', path)).status).toBe(404)
+    expect((await call('DELETE', '/memories')).status).toBe(204)
+    expect(await memories()).toEqual([])
+  })
+
+  it('uses relevant memories, and none when the global switch is off', async () => {
+    const on = await ask('How should I structure a Spring service?')
+    expect(on.layer('memories').included).toBe(1)
+    expect(on.layer('memories').tokens).toBeGreaterThan(0)
+    expect((await ask('What is a monad?')).layer('memories').included).toBe(0)
+    await call('PATCH', '/settings', { memoryEnabled: false })
+    expect((await ask('How should I structure a Spring service?')).layer('memories')).toMatchObject({ included: 0, tokens: 0 })
+  })
+
+  it('"remember that..." saves at once, but not when memory is off or the chat is temporary', async () => {
+    const saved = await ask('Remember that I deploy on Fridays')
+    expect(saved.answer.content[0]).toMatchObject({ type: 'tool_call', name: 'save_memory', status: 'succeeded' })
+    expect(textOf(saved.answer)).toBe(MEMORY_SAVED_ANSWER)
+    expect((await memories())[0]).toMatchObject({ content: 'I deploy on Fridays.', origin: 'explicit', status: 'active', source: { conversationId: saved.id } })
+
+    const count = (await memories()).length
+    expect(textOf((await ask('Remember that I like tea', { isTemporary: true })).answer)).toBe(MEMORY_TEMPORARY_ANSWER)
+    await call('PATCH', '/settings', { memoryEnabled: false })
+    expect(textOf((await ask('Remember that I like tea')).answer)).toBe(MEMORY_OFF_ANSWER)
+    expect(await memories()).toHaveLength(count)
+  })
+
+  it('suggests a memory after a chat, under the same rules', async () => {
+    const text = 'I prefer constructor injection. Show me an example.'
+    const suggested = async () => (await memories()).filter((m) => m.content === 'Prefers constructor injection.')
+    await ask(text, { isTemporary: true })
+    expect(await suggested()).toEqual([])
+    await call('PATCH', '/settings', { memoryEnabled: false })
+    await ask(text)
+    expect(await suggested()).toEqual([])
+    await call('PATCH', '/settings', { memoryEnabled: true })
+    await ask(text)
+    await ask(text)
+    expect(await suggested()).toMatchObject([{ status: 'candidate', origin: 'extracted' }])
+  })
+
+  it('keeps a memory when its chat is deleted, without the source', async () => {
+    const { id } = await ask('Remember that I deploy on Fridays')
+    await call('DELETE', `/conversations/${id}`)
+    expect((await memories())[0]).toMatchObject({ content: 'I deploy on Fridays.', source: null })
+  })
+
+  it('assistants: built-in ones are read-only, own ones can be changed', async () => {
+    const list = await call<Asst[]>('GET', '/assistants')
+    list.body.forEach((a) => assertSchema('Assistant', a))
+    expect(list.body.map((a) => a.builtIn)).toEqual([true, true, false])
+    const tutor = await assistant('Tutor')
+    for (const method of ['PATCH', 'DELETE']) {
+      const refused = await call(method, `/assistants/${tutor.id}`, method === 'PATCH' ? { name: 'X' } : undefined)
+      expect(refused.status).toBe(403)
+      assertSchema('ProblemDetails', refused.body)
+    }
+    const created = await call<Asst>('POST', '/assistants', { name: ' SQL helper ', instructions: 'Explain plans.', allowedTools: ['web_search'] })
+    expect(created.status).toBe(201)
+    assertSchema('Assistant', created.body)
+    expect(created.body).toMatchObject({ name: 'SQL helper', builtIn: false, defaultModelId: null })
+    expect((await call('POST', '/assistants', { name: 'No instructions' })).status).toBe(400)
+    expect((await call('PATCH', `/assistants/${created.body.id}`, { name: ' ' })).status).toBe(400)
+    expect((await call<Asst>('PATCH', `/assistants/${created.body.id}`, { name: 'Query helper' })).body.name).toBe('Query helper')
+  })
+
+  it('an assistant shapes the answer, the prompt, the model and the tools', async () => {
+    const tutor = await assistant('Tutor')
+    const taught = await ask('Explain static membership', { assistantId: tutor.id })
+    expect(textOf(taught.answer)).toBe(TUTOR_ANSWER)
+    expect(taught.g).toMatchObject({ assistantId: tutor.id, promptVersion: 'system/tutor@v1' })
+    expect(taught.layer('custom_instructions').included).toBe(2)
+
+    const reviewer = await ask('Review this', { assistantId: (await assistant('Java reviewer')).id })
+    expect(reviewer.g.modelId).toBe('deepseek-r1')
+
+    // Not in the Tutor's tool policy, so the search scenario can't call it.
+    setMockSettings({ scenario: 'tools' })
+    const blocked = await ask('Search the web', { assistantId: tutor.id })
+    expect(blocked.answer.content.some((p) => p.type === 'tool_call')).toBe(false)
+    expect((await call('POST', '/conversations', { assistantId: crypto.randomUUID() })).status).toBe(400)
+  })
+
+  it('deleting an assistant moves its chats to the general one', async () => {
+    const own = await assistant('Java reviewer')
+    const c = await call<{ id: string; assistantId: string }>('POST', '/conversations', { assistantId: own.id })
+    assertSchema('Conversation', c.body)
+    expect(c.body.assistantId).toBe(own.id)
+    expect((await call('DELETE', `/assistants/${own.id}`)).status).toBe(204)
+    expect((await call<{ assistantId: null }>('GET', `/conversations/${c.body.id}`)).body.assistantId).toBeNull()
+  })
+
+  it('the default model in settings applies to new chats', async () => {
+    await call('PATCH', '/settings', { defaultModelId: 'deepseek-r1' })
+    expect((await call<{ defaultModelId: string }>('POST', '/conversations', {})).body.defaultModelId).toBe('deepseek-r1')
+  })
+
+  it('usage, export and account deletion', async () => {
+    await ask('Hello there')
+    const usage = await call<{ models: Array<{ answers: number }> }>('GET', '/usage?days=30')
+    assertSchema('UsageSummary', usage.body)
+    expect(usage.body.models[0]!.answers).toBeGreaterThan(0)
+
+    const res = await fetch(`${API}/account/export`)
+    expect(res.headers.get('content-disposition')).toMatch(/codefarm-ai-export-.*\.json/)
+    assertSchema('AccountExport', await res.json())
+
+    expect((await call('DELETE', '/account', { password: 'wrong' })).status).toBe(403)
+    expect((await call('GET', '/auth/me')).status).toBe(200)
+    expect((await call('DELETE', '/account', { password: 'a long password' })).status).toBe(204)
+    expect((await call('GET', '/auth/me')).status).toBe(401)
+  })
+
+  it('settings, memories and assistants survive a reload', async () => {
+    await call('PATCH', '/settings', { memoryEnabled: false })
+    await call('POST', '/memories', { content: 'Likes diagrams.' })
+    const saved = JSON.parse(JSON.stringify(snapshot(backend.db, backend.engine)))
+    backend = createMockBackend({ restore: saved })
+    server.resetHandlers(...backend.handlers)
+    expect((await call<{ memoryEnabled: boolean }>('GET', '/settings')).body.memoryEnabled).toBe(false)
+    expect((await memories())[0]!.content).toBe('Likes diagrams.')
+    expect(await assistant('Java reviewer')).toBeDefined()
   })
 })

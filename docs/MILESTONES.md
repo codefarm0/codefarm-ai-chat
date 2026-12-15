@@ -20,13 +20,13 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | F1 Chat core | Main chat screen streams from the simulator | [Doc](milestones/F1-chat-core.md). 54 unit/contract + 20 e2e tests. ADR 016 |
 | ✅ | F2 Chat experience | Search, rename, branches, model picker, auth screens, mobile | [Doc](milestones/F2-chat-experience.md). 87 unit/contract + 59 e2e tests. ADR 017 |
 | ✅ | F3 Knowledge and tools UI | Projects, documents, citations, tools, Under the hood | [Doc](milestones/F3-knowledge-and-tools.md). 137 unit/contract + 108 e2e tests. ADR 018 |
-| ⬜ | F4 Personalisation UI | Settings, memory, assistants | Next |
+| ✅ | F4 Personalisation UI | Settings, memory, assistants | [Doc](milestones/F4-personalisation.md). 160 unit/contract + 138 e2e tests. ADR 019 |
 
 ## Phase C: Backend, replacing the mock feature by feature
 
 | | Milestone | Outcome | Notes |
 |---|---|---|---|
-| ⬜ | 0 Foundation | Compose, Spring Boot skeleton, contract tests, health | Needs Docker running |
+| ⬜ | 0 Foundation | Compose, Spring Boot skeleton, contract tests, health | Next. Needs Docker running |
 | ⬜ | 1 Accounts and conversations | Login, persisted chats, stubbed reply | |
 | ⬜ | 2 Streaming assistant | Real Ollama answers, resumable SSE, stop | |
 | ⬜ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | |
@@ -40,9 +40,24 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: F4 Personalisation UI
+## Current milestone: 0 Foundation
 
-Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when F4 starts.
+Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>F4 checklist (done)</summary>
+
+- [x] Contract first: settings, memories, assistants, usage, account export and deletion (ADR 019), with contract tests
+- [x] Mock: relevant memories, "remember that…", suggestions, global switch, temporary-chat rule, assistant prompt, model and tool policy
+- [x] Settings: Profile, Personalisation, Models, Usage, Data and export
+- [x] Memory: suggestions, search, add, edit, pause, delete, delete all, global switch
+- [x] Assistants: picker for new chats, change in an open chat, create, duplicate, edit, delete
+- [x] React Hook Form and Zod, checked against the contract; unsaved changes ask first
+- [x] Playwright at desktop and phone, including failure paths
+- [x] Walkthrough of every mockup screen, with the gaps listed in the doc
+- [x] Milestone doc `milestones/F4-personalisation.md`
+
+</details>
 
 <details>
 <summary>F3 checklist (done)</summary>
@@ -124,3 +139,5 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-15 | F3 done. Projects, documents, approvals with edited arguments and the context manifest are in the contract (ADR 018). `GET /tools` stays in Milestone 8 |
 | 2026-12-15 | Screenshots found three layout problems that a green test suite missed, including the mock toolbar covering Cancel answer. The toolbar button is now icon-only on desktop too |
 | 2026-12-15 | Pulled chat attachments forward from Milestone 7 (UI and contract only). Documents is now a defined library that every chat can use. Image input stays a later extension |
+| 2026-12-15 | F4 done, and with it Phase B. Settings, memories and assistants are in the contract (ADR 019). Usage and account data UI came forward from Milestone 12 because the Settings mockup shows them |
+| 2026-12-15 | Repeated e2e runs found that the Mock interview starter skipped the coach if clicked before the assistants had loaded |

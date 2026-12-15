@@ -17,6 +17,10 @@ export const queryKeys = {
   /** Prefix of every document list. */
   allDocuments: ['documents'] as const,
   documents: (projectId?: string) => ['documents', projectId ?? 'all'] as const,
+  settings: ['settings'] as const,
+  memories: ['memories'] as const,
+  assistants: ['assistants'] as const,
+  usage: (days: number) => ['usage', days] as const,
   document: (id: string) => ['document', id] as const,
 }
 
@@ -82,6 +86,21 @@ export const useProjectConversations = (projectId: string) =>
   useQuery({
     queryKey: queryKeys.projectConversations(projectId),
     queryFn: () => unwrap(api.GET('/conversations', { params: { query: { projectId, limit: 100 } } })),
+  })
+
+export const useSettings = () => useQuery({ queryKey: queryKeys.settings, queryFn: () => unwrap(api.GET('/settings')) })
+
+export const useMemories = () => useQuery({ queryKey: queryKeys.memories, queryFn: () => unwrap(api.GET('/memories')) })
+
+export const assistantsQuery = queryOptions({ queryKey: queryKeys.assistants, queryFn: () => unwrap(api.GET('/assistants')), staleTime: 60_000 })
+
+export const useAssistants = () => useQuery(assistantsQuery)
+
+export const useUsage = (days: number) =>
+  useQuery({
+    queryKey: queryKeys.usage(days),
+    queryFn: () => unwrap(api.GET('/usage', { params: { query: { days } } })),
+    placeholderData: keepPreviousData,
   })
 
 const DOCUMENT_POLL_MS = 1000
