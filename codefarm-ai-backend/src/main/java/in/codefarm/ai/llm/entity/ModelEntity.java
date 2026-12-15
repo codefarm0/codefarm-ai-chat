@@ -13,6 +13,7 @@ public record ModelEntity(
         List<String> capabilities,
         int contextWindow,
         int maxOutputTokens,
+        String keepAlive,
         @Column("is_default") boolean defaultModel,
         @Column("is_enabled") boolean enabled,
         int sortOrder) {}

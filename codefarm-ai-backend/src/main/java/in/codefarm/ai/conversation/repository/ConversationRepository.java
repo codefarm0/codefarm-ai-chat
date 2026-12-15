@@ -19,6 +19,7 @@ public interface ConversationRepository extends Repository<ConversationEntity, U
     @Lock(LockMode.PESSIMISTIC_WRITE)
     Optional<ConversationEntity> findWithLockByIdAndUserId(UUID id, UUID userId);
 
+    /** Also names the chat, if it has no name yet. */
     @Modifying
     @Query("""
             UPDATE conversations
@@ -28,5 +29,9 @@ public interface ConversationRepository extends Repository<ConversationEntity, U
                 title_source = CASE WHEN title_source = 'DEFAULT' THEN 'GENERATED' ELSE title_source END
             WHERE id = :id
             """)
-    void moveTo(UUID id, UUID leafId, String title);
+    void moveToNewTurn(UUID id, UUID leafId, String title);
+
+    @Modifying
+    @Query("UPDATE conversations SET active_leaf_message_id = :leafId, updated_at = now() WHERE id = :id")
+    void moveTo(UUID id, UUID leafId);
 }

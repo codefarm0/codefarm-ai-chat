@@ -99,6 +99,33 @@ public class MessageRepository {
                 .list();
     }
 
+    /** Empty if there is no such message, or if it is in somebody else's chat. */
+    public Optional<UUID> findConversationId(UUID messageId, UUID userId) {
+        return jdbc.sql("""
+                        SELECT c.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+                        WHERE m.id = :id AND c.user_id = :userId
+                        """)
+                .param("id", messageId)
+                .param("userId", userId)
+                .query(UUID.class)
+                .optional();
+    }
+
+    /** The question an answer belongs to. Empty if the message isn't an answer. */
+    public Optional<UUID> findQuestionOf(UUID answerId) {
+        return jdbc.sql("SELECT parent_message_id FROM messages WHERE id = :id AND role = 'ASSISTANT'")
+                .param("id", answerId)
+                .query(UUID.class)
+                .optional();
+    }
+
+    public Optional<String> findModelId(UUID messageId) {
+        return jdbc.sql("SELECT model_id FROM messages WHERE id = :id AND model_id IS NOT NULL")
+                .param("id", messageId)
+                .query(String.class)
+                .optional();
+    }
+
     public boolean isAnswerIn(UUID conversationId, UUID messageId) {
         return jdbc.sql("""
                         SELECT EXISTS (SELECT 1 FROM messages

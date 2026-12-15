@@ -10,6 +10,7 @@ import in.codefarm.ai.assistant.service.GenerationRecoveryTrigger;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.contract.OpenApiContract;
+import in.codefarm.ai.llm.Cancellation;
 import in.codefarm.ai.llm.FinishReason;
 import in.codefarm.ai.llm.LLMEvent;
 import in.codefarm.ai.llm.LLMGateway;
@@ -47,7 +48,7 @@ class ChatTest {
     private static final LLMEvent.Finished DONE = new LLMEvent.Finished(FinishReason.STOP, 12, 3);
 
     interface Script {
-        void play(Consumer<LLMEvent> out) throws Exception;
+        void play(Consumer<LLMEvent> out, Cancellation cancellation) throws Exception;
     }
 
     record Event(long id, String name, String data) {}
@@ -66,7 +67,7 @@ class ChatTest {
     void setUp() {
         browser = Browser.signedIn(mvc);
         chat = newChat("{}");
-        model(out -> {
+        model((out, cancellation) -> {
             out.accept(new LLMEvent.ContentDelta("Hello "));
             out.accept(new LLMEvent.ContentDelta("there"));
             out.accept(DONE);
@@ -76,9 +77,9 @@ class ChatTest {
     private void model(Script script) {
         willAnswer(call -> {
             requests.add(call.getArgument(0));
-            script.play(call.getArgument(1));
+            script.play(call.getArgument(2), call.getArgument(1));
             return null;
-        }).given(gateway).stream(any(), any());
+        }).given(gateway).stream(any(), any(), any());
     }
 
     private String newChat(String json) {
@@ -176,7 +177,7 @@ class ChatTest {
 
     @Test
     void reasoningIsKeptApart_andNotSentBackToTheModel() {
-        model(out -> {
+        model((out, cancellation) -> {
             out.accept(new LLMEvent.ThinkingDelta("Hmm, "));
             out.accept(new LLMEvent.ThinkingDelta("let me see"));
             out.accept(new LLMEvent.ContentDelta("42"));
@@ -194,7 +195,7 @@ class ChatTest {
     @Test
     void aRepeatedSendReturnsTheFirstResult_evenWhileAnswering() {
         CountDownLatch release = new CountDownLatch(1);
-        model(out -> {
+        model((out, cancellation) -> {
             release.await(10, TimeUnit.SECONDS);
             out.accept(DONE);
         });
@@ -227,7 +228,7 @@ class ChatTest {
     @Test
     void oneAnswerAtATimePerChat() {
         CountDownLatch release = new CountDownLatch(1);
-        model(out -> {
+        model((out, cancellation) -> {
             out.accept(new LLMEvent.ContentDelta("Slow"));
             release.await(10, TimeUnit.SECONDS);
             out.accept(DONE);
@@ -235,9 +236,6 @@ class ChatTest {
         String generation = send(UUID.randomUUID(), "First").at("$.generationId");
         send(message(UUID.randomUUID(), "Second")).expectProblem(409, "GENERATION_ACTIVE");
         assertThat(browser.get("/conversations/" + chat).expect(200, "Conversation").<String>at("$.activeGenerationId")).isEqualTo(generation);
-        // Another chat isn't affected.
-        String other = newChat("{}");
-        browser.post("/conversations/" + other + "/messages", message(UUID.randomUUID(), "Hi")).expect(202, "SendMessageAccepted");
         release.countDown();
         events(generation, "", Map.of());
         send(UUID.randomUUID(), "Second");
@@ -245,7 +243,7 @@ class ChatTest {
 
     @Test
     void aFailureKeepsThePartialAnswer_andFreesTheChat() {
-        model(out -> {
+        model((out, cancellation) -> {
             out.accept(new LLMEvent.ContentDelta("Half an ans"));
             throw new ApiException(ErrorCode.MODEL_UNAVAILABLE, "The model stopped answering.");
         });
@@ -259,22 +257,146 @@ class ChatTest {
         assertThat(browser.get("/generations/" + generation).expect(200, "Generation").<String>at("$.errorCode"))
                 .isEqualTo("MODEL_UNAVAILABLE");
 
-        model(out -> {
+        model((out, cancellation) -> {
             throw new IllegalStateException("secret detail");
         });
         String crashed = send(UUID.randomUUID(), "Again").at("$.generationId");
         assertThat(events(crashed, "", Map.of()).getLast().data()).contains("INTERNAL").doesNotContain("secret");
 
-        model(out -> {});
+        model((out, cancellation) -> {});
         String unfinished = send(UUID.randomUUID(), "And again").at("$.generationId");
         assertThat(events(unfinished, "", Map.of()).getLast().name()).isEqualTo("generation_failed");
+    }
+
+    /** Answers with one word, then waits for a cancel. */
+    private static void sayOneWordThenWait(Consumer<LLMEvent> out, Cancellation cancellation) throws InterruptedException {
+        out.accept(new LLMEvent.ContentDelta("Partial"));
+        CountDownLatch cancelled = new CountDownLatch(1);
+        cancellation.onCancel(cancelled::countDown);
+        assertThat(cancelled.await(10, TimeUnit.SECONDS)).isTrue();
+    }
+
+    private void awaitStarted(String generation) throws InterruptedException {
+        for (int i = 0; i < 500; i++) {
+            if (browser.get("/generations/" + generation).<String>at("$.status").equals("running")) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        throw new AssertionError("Not started");
+    }
+
+    @Test
+    void stoppingKeepsThePartialAnswer_andFreesTheChat() throws Exception {
+        model(ChatTest::sayOneWordThenWait);
+        String generation = send(UUID.randomUUID(), "Hi").at("$.generationId");
+        awaitStarted(generation);
+        browser.post("/generations/" + generation + "/cancel", null).expect(202, "Generation");
+
+        assertThat(events(generation, "", Map.of()).getLast().name()).isEqualTo("generation_cancelled");
+        assertThat(thread().<String>at("$.messages[1].status")).isEqualTo("cancelled");
+        assertThat(thread().<String>at("$.messages[1].content[0].text")).isEqualTo("Partial");
+        assertThat(browser.get("/generations/" + generation).expect(200, "Generation").<String>at("$.status")).isEqualTo("cancelled");
+        browser.post("/generations/" + generation + "/cancel", null).expectProblem(409, "GENERATION_ENDED");
+        send(UUID.randomUUID(), "Go on");
+        browser.post("/generations/" + browser.get("/conversations/" + chat).<String>at("$.activeGenerationId") + "/cancel", null);
+    }
+
+    @Test
+    void retryAddsASecondAnswer_andKeepsTheFirst() {
+        model((out, cancellation) -> {
+            throw new ApiException(ErrorCode.MODEL_UNAVAILABLE, "Can't reach the model.");
+        });
+        ask("Hi");
+        Browser.Reply failed = thread();
+        model((out, cancellation) -> {
+            out.accept(new LLMEvent.ContentDelta("Now it works"));
+            out.accept(DONE);
+        });
+        String failedAnswer = failed.at("$.messages[1].id");
+        Browser.Reply retried = browser.post("/messages/" + failedAnswer + "/regenerate", null).expect(202, "SendMessageAccepted");
+        events(retried.at("$.generationId"), "", Map.of());
+
+        Browser.Reply thread = thread();
+        assertThat(thread.<List<?>>at("$.messages")).hasSize(2);
+        assertThat(retried.<String>at("$.userMessageId")).isEqualTo(thread.at("$.messages[0].id"));
+        assertThat(thread.<String>at("$.messages[1].content[0].text")).isEqualTo("Now it works");
+        assertThat(thread.<List<String>>at("$.messages[1].siblings.ids")).containsExactly(failedAnswer, retried.at("$.assistantMessageId"));
+        assertThat(requests.getLast().messages()).extracting(LLMMessage::text).containsExactly("Hi");
+    }
+
+    @Test
+    void regeneratingUsesTheSameModel_unlessAnotherIsChosen() {
+        String generation = send("{\"clientMessageId\":\"%s\",\"text\":\"Hi\",\"modelId\":\"mistral\"}".formatted(UUID.randomUUID()))
+                .expect(202, "SendMessageAccepted").at("$.generationId");
+        events(generation, "", Map.of());
+        String path = "/messages/" + thread().<String>at("$.activeLeafMessageId") + "/regenerate";
+        events(browser.post(path, "{}").at("$.generationId"), "", Map.of());
+        assertThat(requests.getLast().model().id()).isEqualTo("mistral");
+        String other = browser.post(path, "{\"modelId\":\"deepseek-r1\"}").expect(202, "SendMessageAccepted").at("$.generationId");
+        events(other, "", Map.of());
+        Browser.Reply saved = browser.get("/generations/" + other).expect(200, "Generation");
+        assertThat(saved.<String>at("$.options.runtimeModel")).isEqualTo("deepseek-r1:latest");
+        assertThat(saved.<Integer>at("$.options.numCtx")).isEqualTo(16384);
+        assertThat(saved.<String>at("$.truncation")).isEqualTo("none");
+
+        browser.post(path, "{\"modelId\":\"gpt\"}").expectProblem(400, "MODEL_NOT_FOUND");
+        browser.post("/messages/" + thread().<String>at("$.messages[0].id") + "/regenerate", "{}").expectProblem(400, "VALIDATION_FAILED");
+    }
+
+    @Test
+    void aPromptThatOllamaCutIsReported() {
+        String generation = send(UUID.randomUUID(), "word ".repeat(2000).strip()).at("$.generationId");
+        events(generation, "", Map.of());
+        assertThat(browser.get("/generations/" + generation).expect(200, "Generation").<String>at("$.truncation")).isEqualTo("suspected");
+    }
+
+    @Test
+    void answersWaitInLine_andAFullLineSavesNothing() throws Exception {
+        model(ChatTest::sayOneWordThenWait);
+        List<String> chats = new ArrayList<>(List.of(chat));
+        List<String> running = new ArrayList<>(List.of(send(UUID.randomUUID(), "First").<String>at("$.generationId")));
+        awaitStarted(running.getFirst());
+        for (int i = 0; i < 4; i++) {
+            chats.add(chat = newChat("{}"));
+            running.add(send(UUID.randomUUID(), "Waiting").at("$.generationId"));
+        }
+        chat = newChat("{}");
+        send(message(UUID.randomUUID(), "Too many")).expectProblem(503, "MODEL_BUSY");
+        assertThat(thread().<List<?>>at("$.messages")).isEmpty();
+        assertThat(requests).hasSize(1);
+
+        // The third in line is stopped while waiting, and never reaches the model.
+        for (String generation : List.of(running.get(2), running.get(0), running.get(1), running.get(3), running.get(4))) {
+            if (!generation.equals(running.get(2))) {
+                awaitStarted(generation);
+            }
+            browser.post("/generations/" + generation + "/cancel", null).expect(202, "Generation");
+        }
+        List<Event> last = events(running.get(4), "", Map.of());
+        assertThat(last.stream().filter(e -> e.name().equals("generation_queued")).map(e -> e.data().replaceAll(".*\"position\":(\\d).*", "$1")))
+                .containsExactly("4", "3", "2", "1");
+        assertThat(events(running.get(2), "", Map.of())).extracting(Event::name).doesNotContain("generation_started");
+        assertThat(requests).hasSize(4);
+    }
+
+    @Test
+    void aShutdownSavesTheAnswerSoFar() throws Exception {
+        model(ChatTest::sayOneWordThenWait);
+        String generation = send(UUID.randomUUID(), "Hi").at("$.generationId");
+        awaitStarted(generation);
+        GenerationRecoveryTrigger.shutDown(context);
+        Event last = events(generation, "", Map.of()).getLast();
+        assertThat(last.data()).contains("INTERRUPTED");
+        assertThat(thread().<String>at("$.messages[1].status")).isEqualTo("interrupted");
+        assertThat(thread().<String>at("$.messages[1].content[0].text")).isEqualTo("Partial");
     }
 
     @Test
     void afterARestartUnfinishedAnswersAreInterrupted() {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch started = new CountDownLatch(1);
-        model(out -> {
+        model((out, cancellation) -> {
             started.countDown();
             release.await(10, TimeUnit.SECONDS);
             out.accept(DONE);
@@ -340,7 +462,8 @@ class ChatTest {
     void anotherUserCannotReachAnything() {
         String generation = ask("My secret");
         Browser other = Browser.signedIn(mvc);
-        Map<String, String> ids = Map.of("{conversationId}", chat, "{generationId}", generation);
+        Map<String, String> ids = Map.of("{conversationId}", chat, "{generationId}", generation,
+                "{messageId}", thread().at("$.activeLeafMessageId"));
         List<String> checked = new ArrayList<>();
         mappings.getHandlerMethods().keySet().forEach(info -> {
             for (String pattern : info.getPatternValues()) {
@@ -361,7 +484,7 @@ class ChatTest {
                 }
             }
         });
-        assertThat(checked).hasSizeGreaterThanOrEqualTo(5);
+        assertThat(checked).hasSizeGreaterThanOrEqualTo(7);
         assertThat(other.get("/conversations").expect(200, "ConversationPage").<List<?>>at("$.items")).isEmpty();
         assertThat(thread().<List<?>>at("$.messages")).hasSize(2);
     }

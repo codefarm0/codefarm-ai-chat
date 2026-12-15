@@ -28,8 +28,8 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 |---|---|---|---|
 | ✅ | 0 Foundation | Compose, Spring Boot skeleton, contract tests, health | [Doc](milestones/M0-foundation.md). 24 backend + 166 web + 140 e2e tests. ADRs 001–004, 020 |
 | ✅ | 1 Accounts and conversations | Login, persisted chats, stubbed reply that streams | [Doc](milestones/M1-accounts-and-conversations.md). 54 backend + 172 web + 140 mock e2e + 12 real e2e tests. ADRs 008, 009, 011 |
-| ⬜ | 2 Streaming assistant | Real Ollama answers, stop, retry, one answer at a time | Next |
-| ⬜ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | |
+| ✅ | 2 Streaming assistant | Real Ollama answers, stop, retry, one answer at a time | [Doc](milestones/M2-streaming-assistant.md). 75 backend + 172 web + 140 mock e2e + 20 real e2e tests. ADRs 006, 021 |
+| ⬜ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | Next |
 | ⬜ | 4 Branching and model controls | Edit/regenerate siblings, model picker, reasoning | |
 | ⬜ | 5 Context engine | Budgets, summaries, context manifest | |
 | ⬜ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | |
@@ -40,9 +40,24 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 2 Streaming assistant
+## Current milestone: 3 Everyday chat experience
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>2 Streaming assistant checklist (done)</summary>
+
+- [x] `OllamaGateway` on Spring AI; catalog options on every request, `num_ctx` confirmed through `/api/ps`
+- [x] Stop closes the connection to Ollama and keeps the partial text; Ctrl+C does the same
+- [x] Retry and Regenerate add a version beside the old one
+- [x] One answer at a time, four waiting with their position, then `MODEL_BUSY`
+- [x] Clear messages for Ollama down, model missing, silence and broken-off answers
+- [x] Models that aren't installed are marked in the picker
+- [x] Suspected prompt truncation recorded; long chats keep the newest messages that fit
+- [x] Tests run the real adapter against a stand-in for Ollama
+- [x] ADRs 006 and 021; milestone doc `milestones/M2-streaming-assistant.md`
+
+</details>
 
 <details>
 <summary>1 Accounts and conversations checklist (done)</summary>
@@ -178,3 +193,6 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-15 | Milestone 1 done. Accounts, chats and streaming are real in `pnpm dev:hybrid`; replies are stubbed. Startup recovery came forward from Milestone 2, because a restart would otherwise block a chat forever |
 | 2026-12-15 | `regenerate` moves from Milestone 4 to 2: Milestone 2 promises Retry, and Retry uses it |
 | 2026-12-15 | Using the real app showed that a failed Stop was silent. Fixed in the web app |
+| 2026-12-15 | Milestone 2 done. Answers come from Ollama through Spring AI 2.0.3. The fake model is gone; tests use a stand-in that speaks Ollama's protocol |
+| 2026-12-15 | Cancelling a `WebClient` stream doesn't close the connection with Java's own HTTP client, so the model kept writing. The adapter now uses Reactor Netty (ADR 006) |
+| 2026-12-15 | Spring Boot stays on 4.1 and Spring AI on 2.0 for now, as decided in the plan. Both have newer releases |

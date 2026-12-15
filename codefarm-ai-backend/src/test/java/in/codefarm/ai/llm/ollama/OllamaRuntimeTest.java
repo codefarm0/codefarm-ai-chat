@@ -46,7 +46,7 @@ class OllamaRuntimeTest {
 
     private RuntimeStatus status() {
         URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-        return new OllamaRuntime(RestClient.builder(), new OllamaProperties(url, Duration.ofMillis(300))).status();
+        return new OllamaRuntime(RestClient.builder(), new OllamaProperties(url, Duration.ofMillis(300), Duration.ofSeconds(1))).status();
     }
 
     @Test

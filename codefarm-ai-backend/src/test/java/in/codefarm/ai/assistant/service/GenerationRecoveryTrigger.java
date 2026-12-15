@@ -9,6 +9,10 @@ public final class GenerationRecoveryTrigger {
 
     private GenerationRecoveryTrigger() {}
 
+    public static void shutDown(ApplicationContext context) throws InterruptedException {
+        context.getBean(GenerationRunner.class).stopAll();
+    }
+
     public static void restart(ApplicationContext context) {
         Map<?, ?> streams = (Map<?, ?>) ReflectionTestUtils.getField(context.getBean(GenerationStreams.class), "streams");
         streams.clear();

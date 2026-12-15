@@ -33,7 +33,7 @@ class GenerationRecovery implements SmartInitializingSingleton {
     @Override
     public void afterSingletonsInstantiated() {
         transaction.executeWithoutResult(tx -> {
-            List<UUID> answers = generations.interruptActive("This answer stopped when the server restarted.");
+            List<UUID> answers = generations.interruptActive(GenerationRunner.RESTARTED);
             answers.forEach(id -> conversations.endAnswer(id, MessageStatus.INTERRUPTED));
             if (!answers.isEmpty()) {
                 log.info("Marked {} unfinished answers as interrupted", answers.size());

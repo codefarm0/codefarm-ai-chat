@@ -150,6 +150,7 @@ These facts drive design decisions below. Re-check them when upgrading Ollama or
 | A different `num_ctx` changes the loaded model instance | `/api/ps` between calls | One fixed `num_ctx` per model, in the catalog |
 | `llama3.1:8b` memory: 4.9 GiB at 4K, 5.4 at 8K, 6.4 at 16K, 8.5 at 32K | `/api/ps` | Start at 16K context |
 | `llama3.1:8b` generates about 23 tokens per second (19 with other programs running) | Measured at 8K and 16K | Background work must not block interactive chat |
+| Closing the connection stops Ollama. Java's own `HttpClient` doesn't close it when a `WebClient` stream is cancelled, Reactor Netty does | Cancelled a stream against a test server, 2026-12-15 | The adapter sets Reactor Netty explicitly |
 | Thinking arrives in `message.thinking`, separate from `message.content` | `deepseek-r1` stream | Reasoning needs its own stream event and storage part |
 | Spring AI's Ollama `num-ctx` default is 2048 | Spring AI docs | Set it from the model catalog |
 | `ChatModel.stream()` returns tool requests and does not execute them. `ChatClient` auto-executes through an advisor | Spring AI 2.x docs | Use `ChatModel` and own the loop |
@@ -241,8 +242,8 @@ Domain code is imperative and uses plain Java records. Reactor types do not appe
 
 ```java
 public interface LLMGateway {
-    // Blocks until the answer ends and throws if it fails. Interrupt the thread to cancel it.
-    void stream(LLMRequest request, Consumer<LLMEvent> onEvent);
+    // Blocks until the answer ends or is cancelled, and throws if it fails.
+    void stream(LLMRequest request, Cancellation cancellation, Consumer<LLMEvent> onEvent);
 }
 
 // Finished carries the token counts. Milestone 8 adds ToolCallsRequested.
@@ -252,8 +253,9 @@ public interface ContextBuilder {
     AssembledContext build(ContextRequest request);
 }
 
-public interface InferenceScheduler {
-    InferencePermit acquire(Priority priority, Duration maxWait);
+// A ticket is a place in the line. join() throws MODEL_BUSY when the line is full.
+public class InferenceScheduler {
+    Ticket join();
 }
 
 public interface AssistantTool {
@@ -468,6 +470,7 @@ Persist final content and usage -> emit terminal event -> enqueue background job
 - Always send `num_ctx` and `keep_alive` from the model catalog.
 - Map chunk metadata `thinking` to `ThinkingDelta`.
 - Aggregate streamed chunks, then check for tool calls.
+- Use `MODEL_UNAVAILABLE` only when Ollama can't be reached, because the web app then says "start Ollama".
 - Convert all Spring AI and Ollama types at the adapter boundary.
 
 If Spring AI blocks a needed behaviour, a small client for `/api/chat` can replace it behind `LLMGateway`. That is the purpose of the boundary.
@@ -484,7 +487,7 @@ The machine can usefully run one chat generation at a time.
 
 ### Model catalog and routing
 
-The catalog starts with one verified model and is seeded by migration. The API reports only models that are both enabled and installed. Users choose models explicitly. Automatic routing is out of scope until benchmarks justify it.
+The catalog starts with one verified model and is seeded by migration. The API lists every enabled model and marks those that Ollama doesn't have (`available: false`). Users choose models explicitly. Automatic routing is out of scope until benchmarks justify it.
 
 Tool support comes from the catalog's capabilities. Models without `tools` never receive tool definitions.
 
@@ -687,7 +690,7 @@ data: {"v":1,"text":"Kafka "}
 
 | Event | Meaning |
 |---|---|
-| `generation_queued` | Waiting for the model, with queue position |
+| `generation_queued` | Waiting for the model, with queue position. Sent again when the position changes |
 | `generation_started` | Model selected and context built |
 | `thinking_delta` | Reasoning text |
 | `content_delta` | Answer text |
@@ -1317,6 +1320,7 @@ volumes:
 | 015 | Client-managed SSE reconnection with a `lastEventId` query parameter |
 | 016–019 | Contract and UI decisions made during Phase B |
 | 020 | Replacing the mock one feature at a time |
+| 021 | One answer at a time, with a short line |
 
 Each ADR records the context, options considered, decision, consequences, and what would justify revisiting it.
 

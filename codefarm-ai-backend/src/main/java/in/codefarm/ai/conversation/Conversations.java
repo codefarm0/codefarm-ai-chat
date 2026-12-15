@@ -13,11 +13,23 @@ public interface Conversations {
      */
     OpenConversation lock(UUID userId, UUID conversationId);
 
+    /** Locks the chat that holds this message. Throws {@code NOT_FOUND} like {@link #lock}. */
+    OpenConversation lockByMessage(UUID userId, UUID messageId);
+
     /** The result of an earlier send with the same client id. */
     Optional<Turn> findTurn(UUID conversationId, UUID clientMessageId);
 
     /** Adds a user message and the empty answer below it, and makes that answer the active leaf. */
     Turn addTurn(OpenConversation conversation, NewTurn turn);
+
+    /**
+     * Adds an empty answer next to an existing one, and makes it the active leaf. Throws
+     * {@code VALIDATION_FAILED} if the message isn't an answer.
+     */
+    Turn addAnswerBeside(OpenConversation conversation, UUID answerId, String modelId, UUID generationId);
+
+    /** The model that wrote an answer. Empty for a user's message. */
+    Optional<String> modelOf(UUID messageId);
 
     /** From the first message down to this one. */
     List<HistoryMessage> history(UUID messageId);

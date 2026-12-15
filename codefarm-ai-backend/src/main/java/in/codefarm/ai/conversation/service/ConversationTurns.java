@@ -44,6 +44,14 @@ class ConversationTurns implements Conversations {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OpenConversation lockByMessage(UUID userId, UUID messageId) {
+        UUID conversationId = messages.findConversationId(messageId, userId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "This message doesn't exist."));
+        return lock(userId, conversationId);
+    }
+
+    @Override
     public Optional<Turn> findTurn(UUID conversationId, UUID clientMessageId) {
         return messages.findTurn(conversationId, clientMessageId)
                 .map(t -> new Turn(t.userMessageId(), t.assistantMessageId(), t.generationId()));
@@ -67,19 +75,38 @@ class ConversationTurns implements Conversations {
                 null,
                 null,
                 null));
-        UUID answer = messages.insert(new MessageEntity(
+        UUID answer = insertEmptyAnswer(conversation.id(), question, turn.modelId(), turn.generationId());
+        conversations.moveToNewTurn(conversation.id(), answer, Titles.from(turn.text()));
+        return new Turn(question, answer, turn.generationId());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Turn addAnswerBeside(OpenConversation conversation, UUID answerId, String modelId, UUID generationId) {
+        UUID question = messages.findQuestionOf(answerId).orElseThrow(() ->
+                new ApiException(ErrorCode.VALIDATION_FAILED, "Only an answer can be generated again."));
+        UUID answer = insertEmptyAnswer(conversation.id(), question, modelId, generationId);
+        conversations.moveTo(conversation.id(), answer);
+        return new Turn(question, answer, generationId);
+    }
+
+    private UUID insertEmptyAnswer(UUID conversationId, UUID question, String modelId, UUID generationId) {
+        return messages.insert(new MessageEntity(
                 null,
-                conversation.id(),
+                conversationId,
                 question,
                 null,
                 MessageRole.ASSISTANT,
                 List.of(),
                 MessageStatus.PENDING,
-                turn.modelId(),
-                turn.generationId(),
+                modelId,
+                generationId,
                 null));
-        conversations.moveTo(conversation.id(), answer, Titles.from(turn.text()));
-        return new Turn(question, answer, turn.generationId());
+    }
+
+    @Override
+    public Optional<String> modelOf(UUID messageId) {
+        return messages.findModelId(messageId);
     }
 
     @Override
