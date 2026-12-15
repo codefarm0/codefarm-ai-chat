@@ -169,12 +169,12 @@ The browser suite ran three times in a row (414 runs) with no failures.
 ### Where things live
 
 ```text
-apps/web/src/features/settings/     SettingsPage and its five sections
-apps/web/src/features/assistants/   AssistantsPage, AssistantEditorPage, pickers
-apps/web/src/lib/schemas.ts         Zod rules, checked against openapi.yaml
-apps/web/src/components/            Field, useUnsavedGuard, ui/switch
-apps/web/src/mocks/memory.ts        relevance, "remember that…", suggestions
-docs/adr/019-…                      the decisions above
+codefarm-ai-frontend/src/features/settings/    SettingsPage and its five sections
+codefarm-ai-frontend/src/features/assistants/  AssistantsPage, AssistantEditorPage, pickers
+codefarm-ai-frontend/src/lib/schemas.ts        Zod rules, checked against openapi.yaml
+codefarm-ai-frontend/src/components/           Field, useUnsavedGuard, ui/switch
+codefarm-ai-frontend/src/mocks/memory.ts       relevance, "remember that…", suggestions
+docs/adr/019-…                                 the decisions above
 ```
 
 ---

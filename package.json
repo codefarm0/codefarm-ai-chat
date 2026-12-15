@@ -6,18 +6,18 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --filter web dev",
-    "build": "pnpm --filter web build",
-    "test": "pnpm --filter web test",
-    "e2e": "pnpm --filter web e2e",
-    "gen:api": "pnpm --filter web gen:api",
-    "check": "pnpm --filter web check",
-    "dev:hybrid": "VITE_API_REAL=system pnpm --filter web dev",
+    "dev": "pnpm --filter codefarm-ai-frontend dev",
+    "build": "pnpm --filter codefarm-ai-frontend build",
+    "test": "pnpm --filter codefarm-ai-frontend test",
+    "e2e": "pnpm --filter codefarm-ai-frontend e2e",
+    "gen:api": "pnpm --filter codefarm-ai-frontend gen:api",
+    "check": "pnpm --filter codefarm-ai-frontend check",
+    "dev:hybrid": "VITE_API_REAL=system pnpm --filter codefarm-ai-frontend dev",
     "infra:up": "docker compose --env-file .env -f infrastructure/local/compose.yaml up -d --wait",
     "infra:down": "docker compose --env-file .env -f infrastructure/local/compose.yaml down",
     "infra:check-ollama": "docker compose --env-file .env -f infrastructure/local/compose.yaml run --rm ollama-check",
-    "api:dev": "cd apps/api && ./gradlew bootRun",
-    "api:test": "cd apps/api && ./gradlew test",
+    "api:dev": "cd codefarm-ai-backend && ./gradlew bootRun",
+    "api:test": "cd codefarm-ai-backend && ./gradlew test",
     "benchmark": "node evals/benchmark.mjs"
   }
 }

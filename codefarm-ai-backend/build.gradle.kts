@@ -42,7 +42,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-val contract = file("../../docs/api/openapi.yaml")
+val contract = file("../docs/api/openapi.yaml")
 
 tasks.test {
     useJUnitPlatform()

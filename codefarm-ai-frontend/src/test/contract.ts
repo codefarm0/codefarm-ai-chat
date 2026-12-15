@@ -9,7 +9,7 @@ import addFormats from 'ajv-formats'
 import { parse } from 'yaml'
 import type { RawSseEvent } from '@/api/sse'
 
-const SPEC_PATH = fileURLToPath(new URL('../../../../docs/api/openapi.yaml', import.meta.url))
+const SPEC_PATH = fileURLToPath(new URL('../../../docs/api/openapi.yaml', import.meta.url))
 const SPEC_ID = 'openapi'
 
 type Spec = {

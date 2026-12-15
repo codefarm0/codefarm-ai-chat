@@ -45,7 +45,7 @@ To choose the real features yourself: `VITE_API_REAL=system pnpm dev`. `VITE_API
 
 ```bash
 pnpm check          # regenerate API types, typecheck, unit + contract tests
-pnpm e2e            # Playwright, desktop and phone sizes (first run: pnpm --filter web exec playwright install chromium)
+pnpm e2e            # Playwright, desktop and phone sizes (first run: pnpm --filter codefarm-ai-frontend exec playwright install chromium)
 pnpm build          # production build
 pnpm api:test       # backend tests; needs Docker, starts its own Postgres
 pnpm benchmark      # compares the installed chat models, takes 10 minutes or more
@@ -54,26 +54,26 @@ pnpm benchmark      # compares the installed chat models, takes 10 minutes or mo
 ## Change the API
 
 1. Edit `docs/api/openapi.yaml`.
-2. `pnpm gen:api` regenerates `apps/web/src/api/schema.gen.ts`.
-3. Update the mock in `apps/web/src/mocks/` until `pnpm check` passes.
-4. Implement it in `apps/api`, with a contract test for each response.
+2. `pnpm gen:api` regenerates `codefarm-ai-frontend/src/api/schema.gen.ts`.
+3. Update the mock in `codefarm-ai-frontend/src/mocks/` until `pnpm check` passes.
+4. Implement it in `codefarm-ai-backend`, with a contract test for each response.
 
 Never hand-write API types.
 
 ## Layout
 
 ```text
-apps/web/            Vite + React + TypeScript
-  src/api/           typed client, SSE helpers, generated contract types
-  src/mocks/         MSW handlers, mock db (saved to localStorage), generation simulator, dev toolbar
-  src/features/      UI by feature
-  e2e/               Playwright tests
-apps/api/            Spring Boot (Java 25): one package per feature, then controller/service/repository
-infrastructure/      Docker Compose for local development
-evals/               model benchmark: scenarios and reports
+codefarm-ai-frontend/  Vite + React + TypeScript
+  src/api/             typed client, SSE helpers, generated contract types
+  src/mocks/           MSW handlers, mock db (saved to localStorage), generation simulator, dev toolbar
+  src/features/        UI by feature
+  e2e/                 Playwright tests
+codefarm-ai-backend/   Spring Boot (Java 25): one package per feature, then controller/service/repository
+infrastructure/        Docker Compose for local development
+evals/                 model benchmark: scenarios and reports
 docs/
-  architecture/      the plan
-  api/               openapi.yaml
-  adr/               architecture decision records
-  MILESTONES.md      progress tracker
+  architecture/        the plan
+  api/                 openapi.yaml
+  adr/                 architecture decision records
+  MILESTONES.md        progress tracker
 ```

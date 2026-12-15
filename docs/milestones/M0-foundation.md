@@ -155,12 +155,12 @@ pnpm benchmark           # took about 26 minutes here
 ### Where things live
 
 ```text
-infrastructure/local/compose.yaml          Postgres, and the Ollama reachability check
-apps/api/src/main/java/in/codefarm/ai/     the application
-apps/api/src/test/…/ArchitectureTest       module and layer rules
-apps/api/src/test/…/contract/              the contract, and the tests against it
-apps/web/src/mocks/realFeatures.ts         which features can be real, and what they need
-evals/                                     benchmark, scenarios, reports
+infrastructure/local/compose.yaml                  Postgres, and the Ollama reachability check
+codefarm-ai-backend/src/main/java/in/codefarm/ai/  the application
+codefarm-ai-backend/src/test/…/ArchitectureTest    module and layer rules
+codefarm-ai-backend/src/test/…/contract/           the contract, and the tests against it
+codefarm-ai-frontend/src/mocks/realFeatures.ts     which features can be real, and what they need
+evals/                                             benchmark, scenarios, reports
 ```
 
 ---

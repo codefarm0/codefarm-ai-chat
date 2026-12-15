@@ -159,3 +159,4 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-15 | Repeated e2e runs found that the Mock interview starter skipped the coach if clicked before the assistants had loaded |
 | 2026-12-15 | Milestone 0 done. Spring Boot serves `/health`, and the web app can use it while the rest stays mocked (ADR 020). Streaming of the stubbed reply moved from Milestone 2 to 1, because the finished UI needs it |
 | 2026-12-15 | Benchmark: `qwen2.5:7b` replaces `llama3.1:8b` as the planned default. `llama3.1:8b` calls a tool even for "Thanks"; `deepseek-r1` doesn't use tools at all |
+| 2026-12-15 | Renamed `apps/web` to `codefarm-ai-frontend` and `apps/api` to `codefarm-ai-backend`, so that each is recognisable when opened alone. The API contract stays shared in `docs/api/` |

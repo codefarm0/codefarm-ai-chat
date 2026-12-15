@@ -2,8 +2,8 @@ spring:
   application:
     name: codefarm-ai
   config:
-    # The repository's .env, whether started from the root (IDE) or from apps/api (Gradle).
-    import: "optional:file:.env[.properties],optional:file:../../.env[.properties]"
+    # The repository's .env, whether started from the root (IDE) or from codefarm-ai-backend (Gradle).
+    import: "optional:file:.env[.properties],optional:file:../.env[.properties]"
   threads:
     virtual:
       enabled: true

@@ -277,7 +277,7 @@ Run the tests:
 
 ```bash
 pnpm check               # regenerate types, typecheck, unit + contract tests
-pnpm e2e                 # Playwright (first run: pnpm --filter web exec playwright install chromium)
+pnpm e2e                 # Playwright (first run: pnpm --filter codefarm-ai-frontend exec playwright install chromium)
 pnpm build               # production build, mock left out
 ```
 
@@ -285,17 +285,17 @@ Change the API:
 
 1. Edit `docs/api/openapi.yaml`.
 2. Run `pnpm gen:api`.
-3. Fix the mock in `apps/web/src/mocks/` until `pnpm check` passes.
+3. Fix the mock in `codefarm-ai-frontend/src/mocks/` until `pnpm check` passes.
 
 ### Where things live
 
 ```text
-docs/api/openapi.yaml        the contract
-apps/web/src/api/            client, SSE parser, reducer, stream subscriber, generated types
-apps/web/src/mocks/          in-memory db, simulator, scenarios, handlers, Mock panel
-apps/web/src/styles/         design tokens, light and dark
-apps/web/e2e/                Playwright tests
-docs/adr/014, 015            the two decisions made in this milestone
+docs/api/openapi.yaml             the contract
+codefarm-ai-frontend/src/api/     client, SSE parser, reducer, stream subscriber, generated types
+codefarm-ai-frontend/src/mocks/   in-memory db, simulator, scenarios, handlers, Mock panel
+codefarm-ai-frontend/src/styles/  design tokens, light and dark
+codefarm-ai-frontend/e2e/         Playwright tests
+docs/adr/014, 015                 the two decisions made in this milestone
 ```
 
 ---

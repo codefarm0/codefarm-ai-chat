@@ -1,5 +1,5 @@
 {
-  "name": "web",
+  "name": "codefarm-ai-frontend",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "gen:api": "openapi-typescript ../../docs/api/openapi.yaml -o src/api/schema.gen.ts --default-non-nullable false",
+    "gen:api": "openapi-typescript ../docs/api/openapi.yaml -o src/api/schema.gen.ts --default-non-nullable false",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",

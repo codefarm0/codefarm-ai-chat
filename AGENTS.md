@@ -5,7 +5,7 @@ Read before changing code. The plan in `docs/architecture/` is the source of tru
 ## Rules
 
 - **Work one milestone at a time.** Don't build features from later milestones.
-- **Contract first.** Any API change starts in `docs/api/openapi.yaml`, then `pnpm gen:api`. Never hand-write API types; import them from `apps/web/src/api/types.ts`.
+- **Contract first.** Any API change starts in `docs/api/openapi.yaml`, then `pnpm gen:api`. Never hand-write API types; import them from `codefarm-ai-frontend/src/api/types.ts`.
 - **The mock must match the contract.** `src/mocks/simulator/simulator.test.ts` validates every stream and response against the spec. Keep it passing.
 - **Answers are built by one reducer.** `src/api/accumulate.ts` folds SSE events into an answer for both the mock and the UI. Don't duplicate that logic.
 - **Design tokens only.** Use the Tailwind theme colours (`bg-surface`, `text-muted-foreground`, `bg-primary`, …) from `src/styles/index.css`. No raw hex values in components. The mockups are the layout reference.

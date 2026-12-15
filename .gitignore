@@ -12,9 +12,9 @@ coverage/
 !.vscode/extensions.json
 
 # Playwright
-apps/web/test-results/
-apps/web/playwright-report/
-apps/web/blob-report/
+codefarm-ai-frontend/test-results/
+codefarm-ai-frontend/playwright-report/
+codefarm-ai-frontend/blob-report/
 
 # Java (Phase C)
 build/

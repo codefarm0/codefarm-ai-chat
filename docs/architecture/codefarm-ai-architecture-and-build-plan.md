@@ -1256,9 +1256,8 @@ Each of these is independent and is planned when reached.
 
 ```text
 codefarm-ai-chat/
-├── apps/
-│   ├── web/                  # Vite + React + TypeScript, mock API in src/mocks/
-│   └── api/                  # Spring Boot application
+├── codefarm-ai-frontend/     # Vite + React + TypeScript, mock API in src/mocks/
+├── codefarm-ai-backend/      # Spring Boot application
 ├── infrastructure/
 │   └── local/
 │       ├── compose.yaml
