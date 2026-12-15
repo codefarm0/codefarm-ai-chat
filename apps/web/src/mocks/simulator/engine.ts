@@ -8,18 +8,28 @@
  * - Cancel keeps the partial text; terminal events end every open stream.
  */
 import { applyEvent, initialAnswer, messageStatusFor, type AnswerState } from '@/api/accumulate'
-import type { ErrorCode, GenerationEvent, SseEventName, SseEventPayloads } from '@/api/types'
+import type { AttachmentPart, ErrorCode, GenerationEvent, SseEventName, SseEventPayloads } from '@/api/types'
 import { isTerminalEvent } from '@/api/types'
 import type { Db } from '../db'
 import { touch } from '../db'
+import { attachmentsIn, buildManifest, truncationFor } from '../manifest'
 
 type Payload<K extends SseEventName> = Omit<SseEventPayloads[K], 'v'>
 export type Decision = 'approved' | 'rejected' | 'expired'
+/** `arguments` is set when the user edited them before approving. */
+export interface DecisionResult {
+  decision: Decision
+  arguments?: Record<string, unknown>
+}
 
 export interface ScenarioContext {
   readonly generationId: string
   readonly modelId: string
   readonly contextWindow: number
+  /** From the context manifest, so the events and the manifest agree. */
+  readonly estimatedPromptTokens: number
+  /** Files sent with the message being answered. */
+  readonly attachments: AttachmentPart[]
   /** A new UUID that is the same every time this generation is replayed (for tool executions). */
   newId(): string
   emit<K extends SseEventName>(event: K, data: Payload<K>): void
@@ -28,7 +38,7 @@ export interface ScenarioContext {
   /** Streams text word by word, as content or reasoning deltas. */
   streamText(kind: 'content' | 'thinking', text: string, opts?: { msPerChunk?: number; stopAfter?: number }): Promise<void>
   /** Waits for approve/reject from the API, or expires after `timeoutMs` of real time. */
-  waitForDecision(executionId: string, timeoutMs: number): Promise<Decision>
+  waitForDecision(executionId: string, timeoutMs: number): Promise<DecisionResult>
   /** Closes every open SSE connection, as a network drop would. The generation continues. */
   dropConnections(): void
   /** Emits generation_failed and stops the scenario. */
@@ -47,7 +57,7 @@ export class GenerationRun {
   answer: AnswerState = initialAnswer()
   readonly #subscribers = new Set<Subscriber>()
   readonly #abort = new AbortController()
-  readonly #decisions = new Map<string, (d: Decision) => void>()
+  readonly #decisions = new Map<string, (d: DecisionResult) => void>()
   readonly id: string
   /** Scenario name, saved with the run so a reloaded mock can resume it. */
   readonly key: string
@@ -87,15 +97,15 @@ export class GenerationRun {
   }
 
   awaitDecision(executionId: string) {
-    return new Promise<Decision>((resolve) => this.#decisions.set(executionId, resolve))
+    return new Promise<DecisionResult>((resolve) => this.#decisions.set(executionId, resolve))
   }
 
   /** Returns false if nothing was waiting for this execution. */
-  decide(executionId: string, decision: Decision): boolean {
+  decide(executionId: string, result: DecisionResult): boolean {
     const resolve = this.#decisions.get(executionId)
     if (!resolve) return false
     this.#decisions.delete(executionId)
-    resolve(decision)
+    resolve(result)
     return true
   }
 }
@@ -138,15 +148,26 @@ export class SimulatorEngine {
     return true
   }
 
-  decide(executionId: string, decision: 'approved' | 'rejected'): boolean {
+  decide(executionId: string, decision: 'approved' | 'rejected', args?: Record<string, unknown>): boolean {
+    return this.#runFor(executionId)?.decide(executionId, { decision, ...(args ? { arguments: args } : {}) }) ?? false
+  }
+
+  /** The approval this execution is waiting for, if it is still pending. */
+  pendingApproval(executionId: string) {
+    const approval = this.#runFor(executionId)?.answer.pendingApproval
+    return approval?.executionId === executionId ? approval : undefined
+  }
+
+  #runFor(executionId: string) {
     const generationId = this.#executions.get(executionId)
-    const run = generationId ? this.runs.get(generationId) : undefined
-    return run?.decide(executionId, decision) ?? false
+    return generationId ? this.runs.get(generationId) : undefined
   }
 
   async #execute(run: GenerationRun, scenario: Scenario, replayed: number) {
     const generation = this.db.generations.get(run.id)!
     const model = this.db.models.find((m) => m.id === generation.modelId)!
+    const manifest = buildManifest(this.db, generation, run.key)
+    const request = this.db.messages.get(this.db.messages.get(generation.assistantMessageId)?.parentMessageId ?? '')
     let nextId = 1
     let idCounter = 0
     /** True while re-running the part of the scenario that was saved before a refresh. */
@@ -160,6 +181,7 @@ export class SimulatorEngine {
       }
       const ev = { id: nextId++, event, data: { v: 1, ...data } } as unknown as GenerationEvent
       run.publish(ev)
+      if (event === 'generation_started') generation.contextManifest = manifest
       this.#persist(run)
     }
 
@@ -184,6 +206,8 @@ export class SimulatorEngine {
       generationId: run.id,
       modelId: model.id,
       contextWindow: model.contextWindow,
+      estimatedPromptTokens: manifest.estimatedPromptTokens,
+      attachments: request ? attachmentsIn([request]) : [],
       newId: () => `${run.id.slice(0, 24)}${(++idCounter).toString(16).padStart(12, '0')}`,
       emit,
       sleep,
@@ -196,7 +220,7 @@ export class SimulatorEngine {
         }
       },
       waitForDecision: (executionId, timeoutMs) =>
-        new Promise<Decision>((resolve, reject) => {
+        new Promise<DecisionResult>((resolve, reject) => {
           if (run.signal.aborted) return reject(new Cancelled())
           if (replaying()) {
             const earlier = decisionIn(run.events, executionId)
@@ -205,7 +229,7 @@ export class SimulatorEngine {
           this.#executions.set(executionId, run.id)
           // Expiry is real time, not scaled: approvals are decided by a person. After a
           // refresh, the deadline is the one already sent to the client.
-          const timer = setTimeout(() => run.decide(executionId, 'expired'), remainingMs(run.events, executionId, timeoutMs))
+          const timer = setTimeout(() => run.decide(executionId, { decision: 'expired' }), remainingMs(run.events, executionId, timeoutMs))
           const onAbort = () => {
             clearTimeout(timer)
             reject(new Cancelled())
@@ -250,7 +274,10 @@ export class SimulatorEngine {
     generation.status = a.status
     if (a.status !== 'queued' && !generation.startedAt) generation.startedAt = nowIso
     if (!generation.firstTokenAt && a.content.length > 0) generation.firstTokenAt = nowIso
-    if (a.usage) generation.usage = a.usage
+    if (a.usage) {
+      generation.usage = a.usage
+      generation.truncation = truncationFor(a.usage)
+    }
     if (a.finishReason) generation.finishReason = a.finishReason
     if (a.error) {
       generation.errorCode = a.error.code
@@ -271,12 +298,14 @@ export class SimulatorEngine {
 }
 
 /** The decision already recorded in the event log for an execution, if any. */
-function decisionIn(events: GenerationEvent[], executionId: string): Decision | undefined {
+function decisionIn(events: GenerationEvent[], executionId: string): DecisionResult | undefined {
   for (const ev of events) {
-    if (ev.event === 'tool_call_started' && ev.data.executionId === executionId) return 'approved'
+    if (ev.event === 'tool_call_started' && ev.data.executionId === executionId) {
+      return { decision: 'approved', ...(ev.data.arguments ? { arguments: ev.data.arguments } : {}) }
+    }
     if (ev.event === 'tool_call_completed' && ev.data.executionId === executionId) {
-      if (ev.data.status === 'rejected' || ev.data.status === 'expired') return ev.data.status
-      return 'approved'
+      if (ev.data.status === 'rejected' || ev.data.status === 'expired') return { decision: ev.data.status }
+      return { decision: 'approved' }
     }
   }
   return undefined

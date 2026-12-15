@@ -153,5 +153,5 @@ test('a tool that needs approval waits for the user, then the answer continues',
   await answer(page).getByRole('button', { name: 'Approve' }).click()
   await expect(answer(page)).toHaveAttribute('data-status', 'completed', { timeout: 20_000 })
   await expect(answer(page).getByTestId('answer-text')).toContainText('Kafka rebalancing checklist')
-  await expect(answer(page)).toContainText('save_note')
+  await expect(answer(page).getByTestId('tool-card')).toContainText('Saved note')
 })

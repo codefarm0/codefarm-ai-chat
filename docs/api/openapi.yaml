@@ -14,10 +14,11 @@ info:
     - Errors are RFC 9457 problem details with a stable `code`.
     - Lists use cursor pagination: pass `nextCursor` back as `cursor`.
 
-    Coverage: Milestones F0 to F2 (health, auth, conversations with search, export and branch
-    switching, messages with edit, regenerate and feedback, generations, models) plus the
-    complete SSE event set and tool approvals. Endpoints for projects, documents,
-    settings, memories and assistants are added by the milestones that introduce them.
+    Coverage: Milestones F0 to F3 (health, auth, conversations with search, export and branch
+    switching, messages with edit, regenerate and feedback, generations with their context
+    manifest, models, projects, documents) plus the complete SSE event set and tool approvals.
+    Endpoints for settings, memories and assistants are added by the milestones that introduce
+    them.
 servers:
   - url: /api/v1
 security:
@@ -30,6 +31,8 @@ tags:
   - name: messages
   - name: generations
   - name: models
+  - name: projects
+  - name: documents
   - name: tools
 
 paths:
@@ -110,6 +113,10 @@ paths:
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/ConversationStatus' }
+        - name: projectId
+          in: query
+          description: Only chats in this project
+          schema: { type: string, format: uuid }
         - name: cursor
           in: query
           schema: { type: string }
@@ -283,6 +290,9 @@ paths:
         Inserts the user message, an empty assistant message and a queued generation, then
         returns immediately. Stream the answer from `/generations/{generationId}/events`.
         A repeated `clientMessageId` returns the original result with 202.
+
+        Each file in `attachmentIds` becomes an `attachment` part of the message and belongs to
+        this conversation from then on. If the send is refused, no file is attached.
       requestBody:
         required: true
         content:
@@ -294,10 +304,18 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SendMessageAccepted' }
-        '400': { $ref: '#/components/responses/Problem' }
+        '400':
+          description: |
+            Empty text, an unknown model, or an attachment that doesn't exist, wasn't uploaded
+            for a chat, or belongs to another chat
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '404': { $ref: '#/components/responses/Problem' }
         '409':
-          description: A generation is already active in this conversation (`GENERATION_ACTIVE`)
+          description: |
+            A generation is already active in this conversation (`GENERATION_ACTIVE`), or an
+            attachment isn't `ready` yet (`ATTACHMENT_NOT_READY`)
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -353,6 +371,7 @@ paths:
         `messageId` is a user message. Inserts the new text as its sibling (same parent), then
         an empty assistant reply and a queued generation, and makes that reply the active leaf.
         The original message and everything after it stay reachable as the earlier version.
+        Attachments are carried over to the new version.
         A repeated `clientMessageId` returns the original result with 202.
       requestBody:
         required: true
@@ -492,14 +511,197 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Model' }
 
+  /projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      responses:
+        '200':
+          description: The user's projects, by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Project' }
+        '401': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [projects]
+      operationId: createProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProjectRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/Problem' }
+
+  /projects/{projectId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [projects]
+      operationId: getProject
+      responses:
+        '200':
+          description: The project
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [projects]
+      operationId: updateProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateProjectRequest' }
+      responses:
+        '200':
+          description: The updated project
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [projects]
+      operationId: deleteProject
+      summary: Delete a project, keeping its chats and files
+      description: |
+        Only the grouping and the instructions are deleted. Chats and documents stay, with
+        `projectId` set to null. The documents move to the library, so every chat can use them.
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /documents:
+    get:
+      tags: [documents]
+      operationId: listDocuments
+      description: |
+        Library, project and chat files. Files attached in a temporary chat, and files uploaded
+        for a chat but not sent yet, are left out. The web app polls this list while any
+        document is `processing`.
+      parameters:
+        - name: projectId
+          in: query
+          description: Only files in this project
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Documents, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Document' }
+        '401': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [documents]
+      operationId: uploadDocument
+      summary: Upload one file and queue it for processing
+      description: |
+        PDF, Markdown or plain text, up to 25 MB. The type is checked from the content as well
+        as the extension. Returns as soon as the original is stored, with status `processing`.
+
+        To attach a file to a message, upload it with `forChat: true`, wait until it is `ready`,
+        then send its id in `attachmentIds`. A file that is never sent is deleted after 24 hours.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/UploadDocumentRequest' }
+      responses:
+        '201':
+          description: Stored, and queued for processing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '400':
+          description: No file, an empty file, an unknown project, or both `forChat` and `projectId`
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409':
+          description: The project, or the library, already has a file with this name. Chat files may share a name.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '413':
+          description: Larger than 25 MB (`FILE_TOO_LARGE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '415':
+          description: Not a supported type (`UNSUPPORTED_FILE_TYPE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /documents/{documentId}:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      tags: [documents]
+      operationId: getDocument
+      responses:
+        '200':
+          description: The document with its current status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '404': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [documents]
+      operationId: deleteDocument
+      summary: Delete the file, its chunks and its embeddings
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /documents/{documentId}/reprocess:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    post:
+      tags: [documents]
+      operationId: reprocessDocument
+      summary: Retry a failed document, or rebuild the index of a ready one
+      responses:
+        '202':
+          description: Queued again, with status `processing`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: It is already being processed
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
   /tool-executions/{executionId}/approve:
     parameters:
       - $ref: '#/components/parameters/ExecutionId'
     post:
       tags: [tools]
       operationId: approveToolExecution
+      description: |
+        The body is optional. With `arguments`, the tool runs with the user's edited values
+        instead of the model's. They are validated against the tool's schema again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApproveToolRequest' }
       responses:
         '204': { description: Approved. The stream continues with `tool_call_started`. }
+        '400': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
 
@@ -537,6 +739,16 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ExecutionId:
       name: executionId
       in: path
@@ -567,6 +779,9 @@ components:
         - MODEL_NOT_FOUND
         - INTERRUPTED
         - TOOL_LIMIT_REACHED
+        - FILE_TOO_LARGE
+        - UNSUPPORTED_FILE_TYPE
+        - ATTACHMENT_NOT_READY
         - INTERNAL
     ProblemDetails:
       type: object
@@ -659,6 +874,9 @@ components:
         projectId: { type: [string, 'null'], format: uuid }
         assistantId: { type: [string, 'null'], format: uuid }
         defaultModelId: { type: string }
+        preview:
+          type: [string, 'null']
+          description: Start of the latest answer as plain text. Filled in by the list only.
         activeLeafMessageId: { type: [string, 'null'], format: uuid }
         activeGenerationId:
           type: [string, 'null']
@@ -729,6 +947,93 @@ components:
       properties:
         messageId: { type: string, format: uuid }
 
+    # ---------- Projects ----------
+    Project:
+      type: object
+      required: [id, name, instructions, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        instructions:
+          type: string
+          description: Added to the context of every chat in the project. Empty when not set.
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreateProjectRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        instructions: { type: string, maxLength: 4000 }
+    UpdateProjectRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        instructions: { type: string, maxLength: 4000 }
+
+    # ---------- Documents ----------
+    DocumentStatus:
+      type: string
+      enum: [processing, ready, failed]
+    DocumentStage:
+      type: string
+      description: What a `processing` document is doing now
+      enum: [queued, extracting, chunking, embedding]
+    DocumentErrorCode:
+      type: string
+      enum: [NO_TEXT_FOUND, EXTRACTION_FAILED, EMBEDDING_UNAVAILABLE]
+    DocumentProgress:
+      type: object
+      required: [percent]
+      properties:
+        percent: { type: integer, minimum: 0, maximum: 100 }
+        chunksDone: { type: integer, minimum: 0, description: Set while embedding }
+        chunksTotal: { type: integer, minimum: 0, description: Set while embedding }
+    DocumentScope:
+      type: string
+      enum: [chat, project, library]
+      description: |
+        Which chats may use the file as context:
+        - `chat`: only the chat it was attached in. Deleted with that chat.
+        - `project`: every chat in its project.
+        - `library`: every chat.
+    Document:
+      type: object
+      required: [id, scope, projectId, conversationId, fileName, mimeType, sizeBytes, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        scope: { $ref: '#/components/schemas/DocumentScope' }
+        projectId: { type: [string, 'null'], format: uuid, description: Set when the scope is `project` }
+        conversationId:
+          type: [string, 'null']
+          format: uuid
+          description: Set when the scope is `chat`, once the file has been sent
+        fileName: { type: string }
+        mimeType: { type: string }
+        sizeBytes: { type: integer, minimum: 0 }
+        status: { $ref: '#/components/schemas/DocumentStatus' }
+        stage:
+          oneOf: [{ $ref: '#/components/schemas/DocumentStage' }, { type: 'null' }]
+          description: Null unless `processing`
+        progress:
+          oneOf: [{ $ref: '#/components/schemas/DocumentProgress' }, { type: 'null' }]
+          description: Null unless `processing`
+        pageCount: { type: [integer, 'null'], minimum: 0, description: Only for paged formats }
+        chunkCount: { type: [integer, 'null'], minimum: 0, description: Set once `ready` }
+        errorCode:
+          oneOf: [{ $ref: '#/components/schemas/DocumentErrorCode' }, { type: 'null' }]
+        errorDetail: { type: [string, 'null'], description: Safe to show the user }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UploadDocumentRequest:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, format: binary }
+        projectId: { type: string, format: uuid, description: Add to this project }
+        forChat: { type: boolean, default: false, description: Upload as an attachment for a chat message }
+
     # ---------- Messages ----------
     MessageRole:
       type: string
@@ -742,6 +1047,7 @@ components:
         - $ref: '#/components/schemas/ReasoningPart'
         - $ref: '#/components/schemas/ToolCallPart'
         - $ref: '#/components/schemas/CitationPart'
+        - $ref: '#/components/schemas/AttachmentPart'
       discriminator:
         propertyName: type
         mapping:
@@ -749,12 +1055,25 @@ components:
           reasoning: '#/components/schemas/ReasoningPart'
           tool_call: '#/components/schemas/ToolCallPart'
           citation: '#/components/schemas/CitationPart'
+          attachment: '#/components/schemas/AttachmentPart'
     TextPart:
       type: object
       required: [type, text]
       properties:
         type: { type: string, const: text }
         text: { type: string }
+    AttachmentPart:
+      type: object
+      description: |
+        A file sent with a user message. The name is stored here, so the message still reads
+        correctly after the file is deleted. Images can use this part later (`mimeType`).
+      required: [type, documentId, fileName, mimeType, sizeBytes]
+      properties:
+        type: { type: string, const: attachment }
+        documentId: { type: string, format: uuid }
+        fileName: { type: string }
+        mimeType: { type: string }
+        sizeBytes: { type: integer, minimum: 0 }
     ReasoningPart:
       type: object
       description: Shown to the user, never sent back to the model
@@ -773,7 +1092,20 @@ components:
         arguments: { type: object, additionalProperties: true }
         status: { $ref: '#/components/schemas/ToolExecutionStatus' }
         summary: { type: string, description: Short human-readable result }
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/ToolResultItem' }
         durationMs: { type: integer, minimum: 0 }
+    ToolResultItem:
+      type: object
+      description: One thing a search tool found, for display. Untrusted text.
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string }
+        url: { type: string, format: uri, description: For web results }
+        documentId: { type: string, format: uuid, description: For document results }
+        locator: { type: string }
     CitationPart:
       type: object
       required: [type, marker, sourceType, sourceId, title]
@@ -839,6 +1171,12 @@ components:
           type: [string, 'null']
           format: uuid
           description: Defaults to the active leaf
+        attachmentIds:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: Documents uploaded with `forChat`, all `ready`
         modelId: { type: string, description: Defaults to the conversation model }
     EditMessageRequest:
       type: object
@@ -895,11 +1233,64 @@ components:
         finishReason: { oneOf: [{ $ref: '#/components/schemas/FinishReason' }, { type: 'null' }] }
         errorCode: { oneOf: [{ $ref: '#/components/schemas/ErrorCode' }, { type: 'null' }] }
         errorDetail: { type: [string, 'null'] }
+        contextManifest:
+          oneOf: [{ $ref: '#/components/schemas/ContextManifest' }, { type: 'null' }]
+          description: Null until `generation_started`
+        promptVersion: { type: [string, 'null'], description: 'For example "system/general@v3"' }
+        options:
+          oneOf: [{ $ref: '#/components/schemas/GenerationOptions' }, { type: 'null' }]
+        truncation:
+          type: [string, 'null']
+          enum: [none, suspected, null]
+          description: |
+            `suspected` when Ollama counted far fewer prompt tokens than were estimated, which
+            means it silently cut the prompt. Null until the prompt has been counted.
         usage: { oneOf: [{ $ref: '#/components/schemas/Usage' }, { type: 'null' }] }
         queuedAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         firstTokenAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }
+
+    ContextLayerKind:
+      type: string
+      enum:
+        - system_instructions
+        - custom_instructions
+        - project_instructions
+        - current_request
+        - recent_messages
+        - document_passages
+        - memories
+        - summary
+    ContextLayer:
+      type: object
+      required: [kind, tokens]
+      properties:
+        kind: { $ref: '#/components/schemas/ContextLayerKind' }
+        tokens: { type: integer, minimum: 0 }
+        included: { type: integer, minimum: 0, description: 'Items used, for example messages or passages' }
+        available: { type: integer, minimum: 0, description: Items that could have been used }
+    ContextManifest:
+      type: object
+      description: |
+        What the context builder put in the prompt: counts only, never content. The layers add
+        up to `estimatedPromptTokens`.
+      required: [contextWindow, estimatedPromptTokens, reservedOutputTokens, layers]
+      properties:
+        contextWindow: { type: integer }
+        estimatedPromptTokens: { type: integer, minimum: 0 }
+        reservedOutputTokens: { type: integer, minimum: 0 }
+        layers:
+          type: array
+          items: { $ref: '#/components/schemas/ContextLayer' }
+    GenerationOptions:
+      type: object
+      description: Sent to the model runtime with the request
+      required: [runtimeModel, numCtx, keepAlive]
+      properties:
+        runtimeModel: { type: string }
+        numCtx: { type: integer }
+        keepAlive: { type: string, description: 'For example "10m"' }
 
     # ---------- Models ----------
     ModelCapability:
@@ -924,6 +1315,13 @@ components:
     ToolExecutionStatus:
       type: string
       enum: [requested, awaiting_approval, running, succeeded, failed, rejected, expired]
+    ApproveToolRequest:
+      type: object
+      properties:
+        arguments:
+          type: object
+          additionalProperties: true
+          description: Replaces the model's arguments. Must have the same keys.
 
     # ---------- SSE ----------
     SseEventName:
@@ -1031,6 +1429,10 @@ components:
         v: { $ref: '#/components/schemas/EventVersion' }
         executionId: { type: string, format: uuid }
         name: { type: string }
+        arguments:
+          type: object
+          additionalProperties: true
+          description: Sent only when the user edited the arguments before approving
     ToolCallCompletedEvent:
       type: object
       additionalProperties: false
@@ -1044,6 +1446,9 @@ components:
           enum: [succeeded, failed, rejected, expired]
         durationMs: { type: integer, minimum: 0 }
         summary: { type: string }
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/ToolResultItem' }
     CitationEvent:
       type: object
       additionalProperties: false

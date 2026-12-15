@@ -1,14 +1,17 @@
-import { Check, ChevronDown, Clock, Copy, RotateCw, ThumbsDown, ThumbsUp, Wrench } from 'lucide-react'
+import { Check, ChevronDown, Clock, Copy, Layers, RotateCw, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useId, useState } from 'react'
 import type { CitationPart, FeedbackRating, Message, ReasoningPart, ToolCallPart } from '@/api/types'
 import { Logo } from '@/components/Logo'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { toastError } from '@/stores/toast'
+import { useInspector } from '../inspector/store'
 import { EndNotice, QueuedNotice, ReconnectingNotice, TypingDots } from './AnswerNotices'
+import { ApprovalCard } from './ApprovalCard'
+import { CitationProvider, Sources } from './Citations'
 import { Markdown } from './markdown/Markdown'
+import { ToolCard } from './ToolCard'
 import { useChatActions } from './useChatActions'
-import { isActive, useAnswer, type AnswerView } from './useAnswer'
+import { isActive, useAnswer } from './useAnswer'
 import { VersionSwitcher } from './VersionSwitcher'
 
 /**
@@ -46,74 +49,6 @@ function Reasoning({ parts, thinking }: { parts: ReasoningPart[]; thinking: bool
 }
 
 /** Compact tool activity. The full tool cards arrive with F3. */
-function ToolLine({ part }: { part: ToolCallPart }) {
-  const state: Record<ToolCallPart['status'], string> = {
-    requested: 'requested',
-    awaiting_approval: 'waiting for approval',
-    running: 'running…',
-    succeeded: 'done',
-    failed: 'failed',
-    rejected: 'rejected',
-    expired: 'expired',
-  }
-  return (
-    <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-      <Wrench className="size-3.5" aria-hidden />
-      <code className="font-mono text-foreground">{part.name}</code>
-      <span>{state[part.status]}</span>
-      {part.summary && <span>· {part.summary}</span>}
-    </div>
-  )
-}
-
-function Approval({ view }: { view: AnswerView }) {
-  const { decide } = useChatActions()
-  const [busy, setBusy] = useState(false)
-  const approval = view.pendingApproval
-  if (!approval) return null
-  const choose = async (approve: boolean) => {
-    setBusy(true)
-    try {
-      await decide(approval.executionId, approve)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-warning-border bg-warning p-3.5 text-sm text-warning-foreground">
-      <span className="flex-[1_1_200px]">
-        Allow <code className="font-mono">{approval.name}</code>? {approval.reason}
-      </span>
-      <Button size="sm" className="h-11 sm:h-9" disabled={busy} onClick={() => void choose(true)}>
-        Approve
-      </Button>
-      <Button size="sm" variant="outline" className="h-11 sm:h-9" disabled={busy} onClick={() => void choose(false)}>
-        Reject
-      </Button>
-    </div>
-  )
-}
-
-function Sources({ citations }: { citations: CitationPart[] }) {
-  return (
-    <ol className="flex flex-wrap gap-2" aria-label="Sources">
-      {citations.map((c) => (
-        <li key={c.marker}>
-          <a
-            href={c.url && /^https?:/i.test(c.url) ? c.url : undefined}
-            target="_blank"
-            rel="noopener noreferrer nofollow"
-            className="flex min-h-9 items-center gap-2 rounded-[9px] border border-border px-3 text-[13px] text-foreground"
-          >
-            <span className="font-semibold text-accent-foreground">{c.marker}</span>
-            <span className="max-w-64 truncate">{c.title}</span>
-          </a>
-        </li>
-      ))}
-    </ol>
-  )
-}
-
 function CopyAnswer({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
@@ -171,6 +106,9 @@ export function AssistantMessage({
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
 
+  const inspected = useInspector((s) => s.messageId === message.id)
+  const inspect = useInspector((s) => s.toggle)
+
   const active = isActive(view.status)
   const reasoning = view.content.filter((p): p is ReasoningPart => p.type === 'reasoning')
   const tools = view.content.filter((p): p is ToolCallPart => p.type === 'tool_call')
@@ -197,7 +135,7 @@ export function AssistantMessage({
 
   return (
     <article
-      className="flex gap-3.5"
+      className={cn('flex gap-3.5', inspected && 'rounded-sm bg-background shadow-[0_0_0_8px_var(--background),0_0_0_10px_var(--accent)]')}
       aria-label="Answer"
       aria-live="polite"
       aria-busy={active}
@@ -222,13 +160,17 @@ export function AssistantMessage({
           </span>
         )}
         {reasoning.length > 0 && <Reasoning parts={reasoning} thinking={thinking} />}
-        {tools.map((t) => (
-          <ToolLine key={t.executionId} part={t} />
-        ))}
-        <Approval view={view} />
+        {tools
+          .filter((t) => t.executionId !== view.pendingApproval?.executionId)
+          .map((t) => (
+            <ToolCard key={t.executionId} part={t} />
+          ))}
+        {view.pendingApproval && <ApprovalCard key={view.pendingApproval.executionId} approval={view.pendingApproval} />}
         {view.text && (
           <div data-testid="answer-text">
-            <Markdown source={view.text} streaming={active} />
+            <CitationProvider value={citations}>
+              <Markdown source={view.text} streaming={active} />
+            </CitationProvider>
           </div>
         )}
         {citations.length > 0 && <Sources citations={citations} />}
@@ -247,6 +189,18 @@ export function AssistantMessage({
               </button>
             )}
             {view.text && <Feedback conversationId={conversationId} message={message} />}
+            {message.generationId && (
+              <button
+                type="button"
+                aria-label="Under the hood"
+                aria-pressed={inspected}
+                data-inspect={message.id}
+                onClick={() => inspect(message.id)}
+                className={cn(iconButton, inspected && 'bg-accent text-accent-foreground')}
+              >
+                <Layers className="size-4" aria-hidden />
+              </button>
+            )}
             <VersionSwitcher conversationId={conversationId} message={message} kind="answer" disabled={locked} />
             <span className="ml-auto" data-testid="answer-meta">
               {[view.modelId, view.usage ? `${view.usage.completionTokens} tokens` : null, citations.length ? `${citations.length} sources` : null]

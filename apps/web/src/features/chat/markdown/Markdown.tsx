@@ -11,7 +11,9 @@ import { ImageOff } from 'lucide-react'
 import { isValidElement, memo, useMemo, type ReactElement, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { CitationChip } from '../Citations'
 import { splitBlocks } from './blocks'
+import { markerOf, remarkCitations } from './citations'
 import { CodeBlock } from './CodeBlock'
 
 const SAFE_URL = /^(https?:|mailto:)/i
@@ -47,6 +49,8 @@ function components(streaming: boolean): Components {
       )
     },
     a({ href, children }) {
+      const marker = markerOf(href)
+      if (marker !== null) return <CitationChip marker={marker} />
       if (!href || !SAFE_URL.test(href)) return <span>{children}</span>
       return (
         <a href={href} target="_blank" rel="noopener noreferrer nofollow">
@@ -64,12 +68,13 @@ function components(streaming: boolean): Components {
   }
 }
 
+const PLUGINS = [remarkGfm, remarkCitations]
 const STATIC = components(false)
 const STREAMING = components(true)
 
 const Block = memo(function Block({ source, streaming }: { source: string; streaming: boolean }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={streaming ? STREAMING : STATIC}>
+    <ReactMarkdown remarkPlugins={PLUGINS} components={streaming ? STREAMING : STATIC}>
       {source}
     </ReactMarkdown>
   )

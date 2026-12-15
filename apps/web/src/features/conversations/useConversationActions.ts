@@ -39,6 +39,7 @@ export function useConversationActions() {
   const rename = useCallback((id: string, title: string) => update(id, { title }), [update])
   const archive = useCallback((id: string) => update(id, { status: 'archived' }), [update])
   const restore = useCallback((id: string) => update(id, { status: 'active' }), [update])
+  const move = useCallback((id: string, projectId: string | null) => update(id, { projectId }), [update])
   const setModel = useCallback((id: string, defaultModelId: string) => update(id, { defaultModelId }), [update])
 
   const remove = useCallback(
@@ -47,6 +48,9 @@ export function useConversationActions() {
       // Leave the page first, so nothing refetches the chat that no longer exists.
       if (location.pathname === `/c/${id}`) await navigate('/')
       queryClient.removeQueries({ queryKey: queryKeys.conversation(id) })
+      // Its attached files are deleted with it.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allDocuments })
+      void queryClient.invalidateQueries({ queryKey: ['document'] })
       await queryClient.invalidateQueries({ queryKey: queryKeys.allConversations })
     },
     [location.pathname, navigate, queryClient],
@@ -57,5 +61,5 @@ export function useConversationActions() {
     downloadBlob(blob, fileName)
   }, [])
 
-  return { rename, archive, restore, remove, exportAs, setModel }
+  return { move, rename, archive, restore, remove, exportAs, setModel }
 }

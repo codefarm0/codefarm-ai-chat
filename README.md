@@ -23,7 +23,7 @@ pnpm install
 pnpm dev            # http://localhost:5173, mock API on
 ```
 
-Open the **Mock** button (bottom right) to choose what the next answer does: reasoning, tools, approval, dropped connection, server restart, Ollama down, and more.
+Open the mock toolbar (the flask button, bottom right on desktop, top right on phones) to choose what the next answer does: reasoning, tools, approval, dropped connection, server restart, Ollama down, and more.
 
 To use the real backend instead (Phase C): `VITE_API_MOCK=false pnpm dev`. Requests then go through the Vite proxy to Spring Boot on port 8080.
 

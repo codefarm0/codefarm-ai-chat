@@ -201,6 +201,9 @@ export interface paths {
          * @description Inserts the user message, an empty assistant message and a queued generation, then
          *     returns immediately. Stream the answer from `/generations/{generationId}/events`.
          *     A repeated `clientMessageId` returns the original result with 202.
+         *
+         *     Each file in `attachmentIds` becomes an `attachment` part of the message and belongs to
+         *     this conversation from then on. If the send is refused, no file is attached.
          */
         post: operations["sendMessage"];
         delete?: never;
@@ -250,6 +253,7 @@ export interface paths {
          * @description `messageId` is a user message. Inserts the new text as its sibling (same parent), then
          *     an empty assistant reply and a queued generation, and makes that reply the active leaf.
          *     The original message and everything after it stay reachable as the earlier version.
+         *     Attachments are carried over to the new version.
          *     A repeated `clientMessageId` returns the original result with 202.
          */
         post: operations["editMessage"];
@@ -367,6 +371,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listProjects"];
+        put?: never;
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getProject"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a project, keeping its chats and files
+         * @description Only the grouping and the instructions are deleted. Chats and documents stay, with
+         *     `projectId` set to null. The documents move to the library, so every chat can use them.
+         */
+        delete: operations["deleteProject"];
+        options?: never;
+        head?: never;
+        patch: operations["updateProject"];
+        trace?: never;
+    };
+    "/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Library, project and chat files. Files attached in a temporary chat, and files uploaded
+         *     for a chat but not sent yet, are left out. The web app polls this list while any
+         *     document is `processing`.
+         */
+        get: operations["listDocuments"];
+        put?: never;
+        /**
+         * Upload one file and queue it for processing
+         * @description PDF, Markdown or plain text, up to 25 MB. The type is checked from the content as well
+         *     as the extension. Returns as soon as the original is stored, with status `processing`.
+         *
+         *     To attach a file to a message, upload it with `forChat: true`, wait until it is `ready`,
+         *     then send its id in `attachmentIds`. A file that is never sent is deleted after 24 hours.
+         */
+        post: operations["uploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{documentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getDocument"];
+        put?: never;
+        post?: never;
+        /** Delete the file, its chunks and its embeddings */
+        delete: operations["deleteDocument"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{documentId}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a failed document, or rebuild the index of a ready one */
+        post: operations["reprocessDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tool-executions/{executionId}/approve": {
         parameters: {
             query?: never;
@@ -378,6 +488,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * @description The body is optional. With `arguments`, the tool runs with the user's edited values
+         *     instead of the model's. They are validated against the tool's schema again.
+         */
         post: operations["approveToolExecution"];
         delete?: never;
         options?: never;
@@ -408,7 +522,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "GENERATION_ACTIVE" | "GENERATION_ENDED" | "CONTEXT_TOO_LARGE" | "MODEL_UNAVAILABLE" | "MODEL_NOT_FOUND" | "INTERRUPTED" | "TOOL_LIMIT_REACHED" | "INTERNAL";
+        ErrorCode: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "GENERATION_ACTIVE" | "GENERATION_ENDED" | "CONTEXT_TOO_LARGE" | "MODEL_UNAVAILABLE" | "MODEL_NOT_FOUND" | "INTERRUPTED" | "TOOL_LIMIT_REACHED" | "FILE_TOO_LARGE" | "UNSUPPORTED_FILE_TYPE" | "ATTACHMENT_NOT_READY" | "INTERNAL";
         ProblemDetails: {
             /** @description URI identifying the problem type */
             type: string;
@@ -478,6 +592,8 @@ export interface components {
             /** Format: uuid */
             assistantId?: string | null;
             defaultModelId: string;
+            /** @description Start of the latest answer as plain text. Filled in by the list only. */
+            preview?: string | null;
             /** Format: uuid */
             activeLeafMessageId?: string | null;
             /**
@@ -539,11 +655,102 @@ export interface components {
             /** Format: uuid */
             messageId: string;
         };
+        Project: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Added to the context of every chat in the project. Empty when not set. */
+            instructions: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CreateProjectRequest: {
+            name: string;
+            instructions?: string;
+        };
+        UpdateProjectRequest: {
+            name?: string;
+            instructions?: string;
+        };
+        /** @enum {string} */
+        DocumentStatus: "processing" | "ready" | "failed";
+        /**
+         * @description What a `processing` document is doing now
+         * @enum {string}
+         */
+        DocumentStage: "queued" | "extracting" | "chunking" | "embedding";
+        /** @enum {string} */
+        DocumentErrorCode: "NO_TEXT_FOUND" | "EXTRACTION_FAILED" | "EMBEDDING_UNAVAILABLE";
+        DocumentProgress: {
+            percent: number;
+            /** @description Set while embedding */
+            chunksDone?: number;
+            /** @description Set while embedding */
+            chunksTotal?: number;
+        };
+        /**
+         * @description Which chats may use the file as context:
+         *     - `chat`: only the chat it was attached in. Deleted with that chat.
+         *     - `project`: every chat in its project.
+         *     - `library`: every chat.
+         * @enum {string}
+         */
+        DocumentScope: "chat" | "project" | "library";
+        Document: {
+            /** Format: uuid */
+            id: string;
+            scope: components["schemas"]["DocumentScope"];
+            /**
+             * Format: uuid
+             * @description Set when the scope is `project`
+             */
+            projectId: string | null;
+            /**
+             * Format: uuid
+             * @description Set when the scope is `chat`, once the file has been sent
+             */
+            conversationId: string | null;
+            fileName: string;
+            mimeType: string;
+            sizeBytes: number;
+            status: components["schemas"]["DocumentStatus"];
+            /** @description Null unless `processing` */
+            stage?: components["schemas"]["DocumentStage"] | null;
+            /** @description Null unless `processing` */
+            progress?: components["schemas"]["DocumentProgress"] | null;
+            /** @description Only for paged formats */
+            pageCount?: number | null;
+            /** @description Set once `ready` */
+            chunkCount?: number | null;
+            errorCode?: components["schemas"]["DocumentErrorCode"] | null;
+            /** @description Safe to show the user */
+            errorDetail?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        UploadDocumentRequest: {
+            /** Format: binary */
+            file: string;
+            /**
+             * Format: uuid
+             * @description Add to this project
+             */
+            projectId?: string;
+            /**
+             * @description Upload as an attachment for a chat message
+             * @default false
+             */
+            forChat?: boolean;
+        };
         /** @enum {string} */
         MessageRole: "user" | "assistant";
         /** @enum {string} */
         MessageStatus: "pending" | "streaming" | "complete" | "failed" | "cancelled" | "interrupted";
-        ContentPart: components["schemas"]["TextPart"] | components["schemas"]["ReasoningPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["CitationPart"];
+        ContentPart: components["schemas"]["TextPart"] | components["schemas"]["ReasoningPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["CitationPart"] | components["schemas"]["AttachmentPart"];
         TextPart: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -551,6 +758,22 @@ export interface components {
              */
             type: "text";
             text: string;
+        };
+        /**
+         * @description A file sent with a user message. The name is stored here, so the message still reads
+         *     correctly after the file is deleted. Images can use this part later (`mimeType`).
+         */
+        AttachmentPart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "attachment";
+            /** Format: uuid */
+            documentId: string;
+            fileName: string;
+            mimeType: string;
+            sizeBytes: number;
         };
         /** @description Shown to the user, never sent back to the model */
         ReasoningPart: {
@@ -577,7 +800,23 @@ export interface components {
             status: components["schemas"]["ToolExecutionStatus"];
             /** @description Short human-readable result */
             summary?: string;
+            results?: components["schemas"]["ToolResultItem"][];
             durationMs?: number;
+        };
+        /** @description One thing a search tool found, for display. Untrusted text. */
+        ToolResultItem: {
+            title: string;
+            /**
+             * Format: uri
+             * @description For web results
+             */
+            url?: string;
+            /**
+             * Format: uuid
+             * @description For document results
+             */
+            documentId?: string;
+            locator?: string;
         };
         CitationPart: {
             /**
@@ -640,6 +879,8 @@ export interface components {
              * @description Defaults to the active leaf
              */
             parentMessageId?: string | null;
+            /** @description Documents uploaded with `forChat`, all `ready` */
+            attachmentIds?: string[];
             /** @description Defaults to the conversation model */
             modelId?: string;
         };
@@ -690,6 +931,17 @@ export interface components {
             finishReason?: components["schemas"]["FinishReason"] | null;
             errorCode?: components["schemas"]["ErrorCode"] | null;
             errorDetail?: string | null;
+            /** @description Null until `generation_started` */
+            contextManifest?: components["schemas"]["ContextManifest"] | null;
+            /** @description For example "system/general@v3" */
+            promptVersion?: string | null;
+            options?: components["schemas"]["GenerationOptions"] | null;
+            /**
+             * @description `suspected` when Ollama counted far fewer prompt tokens than were estimated, which
+             *     means it silently cut the prompt. Null until the prompt has been counted.
+             * @enum {string|null}
+             */
+            truncation?: "none" | "suspected" | null;
             usage?: components["schemas"]["Usage"] | null;
             /** Format: date-time */
             queuedAt: string;
@@ -699,6 +951,33 @@ export interface components {
             firstTokenAt?: string | null;
             /** Format: date-time */
             completedAt?: string | null;
+        };
+        /** @enum {string} */
+        ContextLayerKind: "system_instructions" | "custom_instructions" | "project_instructions" | "current_request" | "recent_messages" | "document_passages" | "memories" | "summary";
+        ContextLayer: {
+            kind: components["schemas"]["ContextLayerKind"];
+            tokens: number;
+            /** @description Items used, for example messages or passages */
+            included?: number;
+            /** @description Items that could have been used */
+            available?: number;
+        };
+        /**
+         * @description What the context builder put in the prompt: counts only, never content. The layers add
+         *     up to `estimatedPromptTokens`.
+         */
+        ContextManifest: {
+            contextWindow: number;
+            estimatedPromptTokens: number;
+            reservedOutputTokens: number;
+            layers: components["schemas"]["ContextLayer"][];
+        };
+        /** @description Sent to the model runtime with the request */
+        GenerationOptions: {
+            runtimeModel: string;
+            numCtx: number;
+            /** @description For example "10m" */
+            keepAlive: string;
         };
         /** @enum {string} */
         ModelCapability: "completion" | "tools" | "thinking" | "vision" | "embedding" | "insert";
@@ -718,6 +997,12 @@ export interface components {
         };
         /** @enum {string} */
         ToolExecutionStatus: "requested" | "awaiting_approval" | "running" | "succeeded" | "failed" | "rejected" | "expired";
+        ApproveToolRequest: {
+            /** @description Replaces the model's arguments. Must have the same keys. */
+            arguments?: {
+                [key: string]: unknown;
+            };
+        };
         /** @enum {string} */
         SseEventName: "generation_queued" | "generation_started" | "thinking_delta" | "content_delta" | "tool_call_requested" | "tool_approval_required" | "tool_call_started" | "tool_call_completed" | "citation" | "usage" | "generation_completed" | "generation_failed" | "generation_cancelled";
         /**
@@ -787,6 +1072,10 @@ export interface components {
             /** Format: uuid */
             executionId: string;
             name: string;
+            /** @description Sent only when the user edited the arguments before approving */
+            arguments?: {
+                [key: string]: unknown;
+            };
         };
         ToolCallCompletedEvent: {
             v: components["schemas"]["EventVersion"];
@@ -797,6 +1086,7 @@ export interface components {
             status: "succeeded" | "failed" | "rejected" | "expired";
             durationMs: number;
             summary?: string;
+            results?: components["schemas"]["ToolResultItem"][];
         };
         CitationEvent: {
             v: components["schemas"]["EventVersion"];
@@ -855,6 +1145,8 @@ export interface components {
         ConversationId: string;
         GenerationId: string;
         MessageId: string;
+        ProjectId: string;
+        DocumentId: string;
         ExecutionId: string;
     };
     requestBodies: never;
@@ -977,6 +1269,8 @@ export interface operations {
         parameters: {
             query?: {
                 status?: components["schemas"]["ConversationStatus"];
+                /** @description Only chats in this project */
+                projectId?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -1238,9 +1532,23 @@ export interface operations {
                     "application/json": components["schemas"]["SendMessageAccepted"];
                 };
             };
-            400: components["responses"]["Problem"];
+            /**
+             * @description Empty text, an unknown model, or an attachment that doesn't exist, wasn't uploaded
+             *     for a chat, or belongs to another chat
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             404: components["responses"]["Problem"];
-            /** @description A generation is already active in this conversation (`GENERATION_ACTIVE`) */
+            /**
+             * @description A generation is already active in this conversation (`GENERATION_ACTIVE`), or an
+             *     attachment isn't `ready` yet (`ATTACHMENT_NOT_READY`)
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1497,6 +1805,284 @@ export interface operations {
             };
         };
     };
+    listProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's projects, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["Problem"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    deleteProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated project */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listDocuments: {
+        parameters: {
+            query?: {
+                /** @description Only files in this project */
+                projectId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Documents, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    uploadDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored, and queued for processing */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            /** @description No file, an empty file, an unknown project, or both `forChat` and `projectId` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The project, or the library, already has a file with this name. Chat files may share a name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Larger than 25 MB (`FILE_TOO_LARGE`) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not a supported type (`UNSUPPORTED_FILE_TYPE`) */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The document with its current status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    deleteDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    reprocessDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued again, with status `processing` */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            /** @description It is already being processed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     approveToolExecution: {
         parameters: {
             query?: never;
@@ -1506,7 +2092,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApproveToolRequest"];
+            };
+        };
         responses: {
             /** @description Approved. The stream continues with `tool_call_started`. */
             204: {
@@ -1515,6 +2105,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
         };

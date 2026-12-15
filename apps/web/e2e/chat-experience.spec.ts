@@ -375,13 +375,18 @@ test.describe('keyboard only', () => {
     await expect(answer(page)).toHaveAttribute('data-status', 'cancelled')
     await expect(page.getByTestId('composer-input')).toBeFocused()
 
-    // Move to the next chat in the sidebar, then back.
+    // Move to the next chat in the sidebar, then back. The URL changes before the chat is on
+    // screen, and showing a chat focuses the message box, so wait for both each time.
     await page.getByTestId('composer-input').blur()
     const current = page.url()
     await page.keyboard.press('Alt+ArrowDown')
     await expect(page).not.toHaveURL(current)
+    await expect(page.getByRole('heading', { level: 1, name: 'Kafka consumer rebalancing' })).toBeVisible()
+    await expect(page.getByTestId('composer-input')).toBeFocused()
     await page.keyboard.press('Alt+ArrowUp')
     await expect(page).toHaveURL(current)
+    await expect(page.getByRole('heading', { level: 1, name: 'Explain static membership' })).toBeVisible()
+    await expect(page.getByTestId('composer-input')).toBeFocused()
 
     // `/` types a slash in a text field, so it searches only from outside one.
     await page.getByTestId('composer-input').blur()

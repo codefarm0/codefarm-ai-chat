@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query'
 import { api, unwrap } from './client'
 
 export const queryKeys = {
@@ -9,9 +9,15 @@ export const queryKeys = {
   /** Prefix of every list and search, for invalidating them together. */
   allConversations: ['conversations'] as const,
   search: (q: string) => ['conversations', 'search', q] as const,
+  projectConversations: (projectId: string) => ['conversations', 'project', projectId] as const,
   conversation: (id: string) => ['conversation', id] as const,
   thread: (id: string) => ['conversation', id, 'thread'] as const,
   generation: (id: string) => ['generation', id] as const,
+  projects: ['projects'] as const,
+  /** Prefix of every document list. */
+  allDocuments: ['documents'] as const,
+  documents: (projectId?: string) => ['documents', projectId ?? 'all'] as const,
+  document: (id: string) => ['document', id] as const,
 }
 
 export const useHealth = () =>
@@ -56,6 +62,46 @@ export const useGeneration = (id: string | null | undefined, enabled: boolean) =
     enabled: enabled && !!id,
     staleTime: Infinity,
   })
+
+const ACTIVE = new Set(['queued', 'running', 'awaiting_approval'])
+
+/** Everything recorded about a generation, kept fresh while it is still running. */
+export const useGenerationDetails = (id: string | null | undefined) =>
+  useQuery({
+    queryKey: queryKeys.generation(id ?? ''),
+    queryFn: () => unwrap(api.GET('/generations/{generationId}', { params: { path: { generationId: id! } } })),
+    enabled: !!id,
+    staleTime: Infinity,
+    refetchInterval: (query) => (query.state.data && ACTIVE.has(query.state.data.status) ? 1000 : false),
+  })
+
+export const useProjects = () =>
+  useQuery({ queryKey: queryKeys.projects, queryFn: () => unwrap(api.GET('/projects')), staleTime: 60_000 })
+
+export const useProjectConversations = (projectId: string) =>
+  useQuery({
+    queryKey: queryKeys.projectConversations(projectId),
+    queryFn: () => unwrap(api.GET('/conversations', { params: { query: { projectId, limit: 100 } } })),
+  })
+
+const DOCUMENT_POLL_MS = 1000
+
+/** Polls only while something is being processed, as the contract describes. */
+export const useDocuments = (projectId?: string) =>
+  useQuery({
+    queryKey: queryKeys.documents(projectId),
+    queryFn: () => unwrap(api.GET('/documents', { params: { query: projectId ? { projectId } : {} } })),
+    refetchInterval: (query) => (query.state.data?.some((d) => d.status === 'processing') ? DOCUMENT_POLL_MS : false),
+  })
+
+export const documentQuery = (id: string) =>
+  queryOptions({
+    queryKey: queryKeys.document(id),
+    queryFn: () => unwrap(api.GET('/documents/{documentId}', { params: { path: { documentId: id } } })),
+    refetchInterval: (query) => (query.state.data?.status === 'processing' ? DOCUMENT_POLL_MS : false),
+  })
+
+export const useDocument = (id: string, enabled: boolean) => useQuery({ ...documentQuery(id), enabled })
 
 /** Search starts at 2 characters, as the contract requires. Keeps old results while typing. */
 export const SEARCH_MIN_CHARS = 2

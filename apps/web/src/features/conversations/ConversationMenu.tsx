@@ -1,7 +1,9 @@
-import { Archive, ArchiveRestore, FileDown, FileJson, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, FileDown, FileJson, Folder, FolderMinus, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '@/api/client'
+import { useProjects } from '@/api/queries'
 import type { Conversation } from '@/api/types'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import {
@@ -9,6 +11,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
@@ -91,54 +96,27 @@ function RenameDialog({ conversation, open, onOpenChange, returnFocus }: DialogP
   )
 }
 
-function DeleteDialog({ conversation, open, onOpenChange, returnFocus }: DialogProps) {
+function DeleteDialog({ conversation, onOpenChange, returnFocus }: DialogProps) {
   const { remove } = useConversationActions()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function confirm() {
-    setBusy(true)
-    setError(null)
-    try {
-      await remove(conversation.id)
-      onOpenChange(false)
-      toast('Chat deleted')
-    } catch (err) {
-      setError(errorText(err, 'Couldn’t delete this chat. Try again.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        onCloseAutoFocus={(e) => (e.preventDefault(), returnFocus())}
-        title="Delete chat?"
-        description={
-          <>
-            <strong className="font-semibold text-foreground">{conversation.title}</strong> and every version of its messages will be
-            deleted. This can’t be undone.
-          </>
-        }
-      >
-        {error && (
-          <p role="alert" className="text-[13px] text-danger-foreground">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <DialogClose asChild>
-            <Button variant="outline" className="h-11" data-autofocus>
-              Cancel
-            </Button>
-          </DialogClose>
-          <Button variant="destructive" className="h-11" disabled={busy} onClick={() => void confirm()}>
-            {busy ? 'Deleting…' : 'Delete'}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      title="Delete chat?"
+      description={
+        <>
+          <strong className="font-semibold text-foreground">{conversation.title}</strong> and every version of its messages will be
+          deleted. This can’t be undone.
+        </>
+      }
+      confirmLabel="Delete"
+      busyLabel="Deleting…"
+      failure="Couldn’t delete this chat. Try again."
+      onConfirm={async () => {
+        await remove(conversation.id)
+        toast('Chat deleted')
+      }}
+      onClose={() => onOpenChange(false)}
+      returnFocus={returnFocus}
+    />
   )
 }
 
@@ -157,7 +135,8 @@ export function ConversationMenu({
   label?: string
   align?: 'start' | 'end'
 }) {
-  const { archive, restore, exportAs } = useConversationActions()
+  const { archive, restore, exportAs, move } = useConversationActions()
+  const projects = useProjects().data ?? []
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   /** Set while a menu item opens a dialog, so the menu doesn't pull focus back to its button. */
@@ -200,6 +179,40 @@ export function ConversationMenu({
             <Pencil aria-hidden />
             Rename
           </DropdownMenuItem>
+          {!conversation.isTemporary && projects.length > 0 && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <Folder aria-hidden />
+                Move to project
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {projects.map((p) => (
+                  <DropdownMenuItem
+                    key={p.id}
+                    disabled={p.id === conversation.projectId}
+                    onSelect={run(async () => {
+                      await move(conversation.id, p.id)
+                      toast(`Moved to ${p.name}`)
+                    }, 'Couldn’t move this chat.')}
+                  >
+                    <Folder aria-hidden />
+                    <span className="truncate">{p.name}</span>
+                  </DropdownMenuItem>
+                ))}
+                {conversation.projectId && (
+                  <DropdownMenuItem
+                    onSelect={run(async () => {
+                      await move(conversation.id, null)
+                      toast('Removed from the project')
+                    }, 'Couldn’t move this chat.')}
+                  >
+                    <FolderMinus aria-hidden />
+                    Remove from project
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
           {archived ? (
             <DropdownMenuItem
               onSelect={run(async () => {

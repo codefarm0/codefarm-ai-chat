@@ -10,9 +10,27 @@ import type {
   Message,
   MessageStatus,
   Model,
+  Project,
   User,
 } from '@/api/types'
-import { KAFKA_ANSWER_V1, KAFKA_ANSWER_V2, KAFKA_QUESTION, KAFKA_REASONING, PGVECTOR_ANSWER } from './fixtures'
+import { embeddingStartsAt, type StoredDocument } from './documents'
+import {
+  DOC_MCP_ID,
+  DOC_NOTES_ID,
+  DOC_REFERENCE_ID,
+  DOC_RUNBOOK_ID,
+  DOC_SCAN_ID,
+  DOCUMENT_CITATIONS,
+  DOCUMENTS_ANSWER,
+  KAFKA_ANSWER_V1,
+  KAFKA_ANSWER_V2,
+  KAFKA_QUESTION,
+  KAFKA_REASONING,
+  PGVECTOR_ANSWER,
+  PROJECT_INSTRUCTIONS,
+  PROJECT_INTERVIEW_ID,
+  PROJECT_SPRING_ID,
+} from './fixtures'
 
 type StoredMessage = Omit<Message, 'siblings'>
 
@@ -23,6 +41,8 @@ export interface Db {
   conversations: Map<string, Conversation>
   messages: Map<string, StoredMessage>
   generations: Map<string, Generation>
+  projects: Map<string, Project>
+  documents: Map<string, StoredDocument>
   /** clientMessageId → send result, for idempotent sends */
   sends: Map<string, { userMessageId: string; assistantMessageId: string; generationId: string }>
 }
@@ -87,6 +107,8 @@ export function createDb(): Db {
     conversations: new Map(),
     messages: new Map(),
     generations: new Map(),
+    projects: new Map(),
+    documents: new Map(),
     sends: new Map(),
   }
   seed(db)
@@ -191,11 +213,21 @@ export function createConversation(
   return conversation
 }
 
-/** Removes a conversation with its messages and generations. */
+/** Removes a conversation with its messages, generations and attached files. */
 export function deleteConversation(db: Db, conversationId: string) {
   db.conversations.delete(conversationId)
   for (const [id, m] of db.messages) if (m.conversationId === conversationId) db.messages.delete(id)
   for (const [id, g] of db.generations) if (g.conversationId === conversationId) db.generations.delete(id)
+  for (const [id, d] of db.documents) if (d.conversationId === conversationId) db.documents.delete(id)
+}
+
+/** Removes a project. Its chats stay, and its files move to the library (contract: deleteProject). */
+export function deleteProject(db: Db, projectId: string) {
+  db.projects.delete(projectId)
+  for (const c of db.conversations.values()) if (c.projectId === projectId) c.projectId = null
+  for (const d of db.documents.values()) {
+    if (d.projectId === projectId) Object.assign(d, { projectId: null, scope: 'library' } satisfies Partial<StoredDocument>)
+  }
 }
 
 /** Temporary chats are deleted this long after their last activity (contract: Conversation). */
@@ -208,6 +240,13 @@ export function purgeExpiredTemporary(db: Db, now = Date.now()): string[] {
   )
   for (const c of expired) deleteConversation(db, c.id)
   return expired.map((c) => c.id)
+}
+
+/** Files uploaded for a chat but never sent are deleted after a day (contract: uploadDocument). */
+export function purgeUnsentAttachments(db: Db, now = Date.now()) {
+  for (const [id, d] of db.documents) {
+    if (d.scope === 'chat' && !d.conversationId && now - Date.parse(d.createdAt) >= TEMPORARY_TTL_MS) db.documents.delete(id)
+  }
 }
 
 export function touch(db: Db, conversationId: string) {
@@ -256,7 +295,24 @@ function seed(db: Db) {
       finishReason: 'stop',
       errorCode: null,
       errorDetail: null,
-      usage: { promptTokens: 6104, completionTokens: 412, timeToFirstTokenMs: 840, totalDurationMs: 24100, tokensPerSecond: 22.8 },
+      usage: { promptTokens: 6104, estimatedPromptTokens: 6050, completionTokens: 412, timeToFirstTokenMs: 1800, totalDurationMs: 24100, tokensPerSecond: 22.8 },
+      contextManifest: {
+        contextWindow: 16384,
+        estimatedPromptTokens: 6050,
+        reservedOutputTokens: 2500,
+        layers: [
+          { kind: 'system_instructions', tokens: 812 },
+          { kind: 'custom_instructions', tokens: 240, included: 1 },
+          { kind: 'current_request', tokens: 372 },
+          { kind: 'recent_messages', tokens: 2410, included: 6, available: 6 },
+          { kind: 'document_passages', tokens: 2120, included: 4 },
+          { kind: 'memories', tokens: 96, included: 2 },
+          { kind: 'summary', tokens: 0 },
+        ],
+      },
+      promptVersion: 'system/general@v3',
+      options: { runtimeModel: 'deepseek-r1:latest', numCtx: 16384, keepAlive: '10m' },
+      truncation: 'none',
       queuedAt: minutesAgo(13 - i),
       startedAt: minutesAgo(13 - i),
       firstTokenAt: minutesAgo(13 - i),
@@ -292,5 +348,100 @@ function seed(db: Db) {
       createdAt: minutesAgo(ago),
     })
     c.activeLeafMessageId = reply.id
+  }
+  seedProjects(db)
+}
+
+function seedProjects(db: Db) {
+  const created = minutesAgo(60 * 24 * 20)
+  for (const [id, name, instructions] of [
+    [PROJECT_SPRING_ID, 'Spring AI deep dive', PROJECT_INSTRUCTIONS],
+    [PROJECT_INTERVIEW_ID, 'Interview prep', ''],
+  ] as const) {
+    db.projects.set(id, { id, name, instructions, createdAt: created, updatedAt: created })
+  }
+
+  const file = (id: string, projectId: string | null, fileName: string, ago: number, extra: Partial<StoredDocument>) =>
+    db.documents.set(id, {
+      id,
+      scope: projectId ? 'project' : 'library',
+      projectId,
+      conversationId: null,
+      fileName,
+      mimeType: fileName.endsWith('.pdf') ? 'application/pdf' : 'text/markdown',
+      sizeBytes: 480_000,
+      status: 'ready',
+      stage: null,
+      progress: null,
+      pageCount: null,
+      chunkCount: null,
+      errorCode: null,
+      errorDetail: null,
+      createdAt: minutesAgo(ago),
+      updatedAt: minutesAgo(ago),
+      job: null,
+      ...extra,
+    })
+  file(DOC_REFERENCE_ID, PROJECT_SPRING_ID, 'spring-ai-reference.pdf', 10, { sizeBytes: 6_200_000, pageCount: 214, chunkCount: 388 })
+  file(DOC_NOTES_ID, PROJECT_SPRING_ID, 'tool-calling-notes.md', 11, { sizeBytes: 21_000, chunkCount: 12 })
+  // Starts moving the first time it is read, so it is always seen while processing.
+  file(DOC_MCP_ID, PROJECT_SPRING_ID, 'mcp-specification.pdf', 12, {
+    status: 'processing',
+    stage: 'embedding',
+    progress: { percent: 62, chunksDone: 108, chunksTotal: 226 },
+    pageCount: 96,
+    job: { elapsedMs: embeddingStartsAt + 2700, tickedAt: null, chunksTotal: 226 },
+  })
+  file(DOC_SCAN_ID, PROJECT_SPRING_ID, 'scanned-slides.pdf', 13, {
+    status: 'failed',
+    errorCode: 'NO_TEXT_FOUND',
+    errorDetail: 'No text found. It may be a scanned image.',
+  })
+  file(DOC_RUNBOOK_ID, null, 'kafka-ops-runbook.md', 60 * 24 * 4, { sizeBytes: 34_000, chunkCount: 17 })
+
+  const chats: Array<[string, number, string, ContentPart[]]> = [
+    [
+      'Owning the tool-calling loop',
+      60 * 5,
+      'How do I own the tool-calling loop in Spring AI?',
+      [
+        {
+          type: 'tool_call',
+          executionId: uuid(),
+          name: 'document_search',
+          arguments: { query: 'ChatModel tool execution' },
+          status: 'succeeded',
+          durationMs: 310,
+          summary: '2 passages',
+          results: DOCUMENT_CITATIONS.map((c) => ({ title: c.title, documentId: c.sourceId, locator: c.locator })),
+        },
+        ...DOCUMENT_CITATIONS.map((c) => ({ type: 'citation' as const, ...c })),
+        { type: 'text', text: DOCUMENTS_ANSWER },
+      ],
+    ],
+    ['Streaming thinking from deepseek-r1', 60 * 27, 'Where does the thinking text arrive?', [{ type: 'text', text: 'The thinking text arrives in chunk metadata, separate from content.' }]],
+    ['Advisors versus plain ChatModel', 60 * 24 * 3 + 30, 'Should I use advisors?', [{ type: 'text', text: 'Advisors are handy for logging, but they hide control flow.' }]],
+    ['MCP client configuration', 60 * 24 * 8, 'How should I configure MCP servers?', [{ type: 'text', text: 'Allowlist each server and route its tools through the same policy.' }]],
+  ]
+  for (const [title, ago, question, content] of chats) {
+    const c = createConversation(db, { title, projectId: PROJECT_SPRING_ID, updatedAt: minutesAgo(ago) })
+    c.titleSource = 'generated'
+    const user = insertMessage(db, {
+      conversationId: c.id,
+      parentMessageId: null,
+      role: 'user',
+      content: [{ type: 'text', text: question }],
+      status: 'complete',
+      createdAt: minutesAgo(ago + 1),
+    })
+    c.activeLeafMessageId = insertMessage(db, {
+      conversationId: c.id,
+      parentMessageId: user.id,
+      role: 'assistant',
+      content,
+      status: 'complete',
+      modelId: c.defaultModelId,
+      createdAt: minutesAgo(ago),
+    }).id
   }
 }

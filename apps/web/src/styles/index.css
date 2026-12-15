@@ -32,6 +32,18 @@
   --danger: #fdf5f4;
   --danger-border: #f1d3cf;
   --danger-foreground: #8f1d14;
+  --info: #e6eef6;
+  --info-foreground: #1f4e79;
+  --info-strong: #2f6fa8;
+  /* Context layers in the Under the hood panel */
+  --layer-1: #134634;
+  --layer-2: #2e8b67;
+  --layer-3: #1e6b52;
+  --layer-4: #6fb596;
+  --layer-5: #a9d4bf;
+  --layer-6: #8a6d3b;
+  --layer-7: #c9a66b;
+  --layer-empty: #c4cec8;
   --code: #13201b;
   --code-header: #1b2c25;
   --code-foreground: #e3ece7;
@@ -60,6 +72,17 @@
   --danger: #2b1715;
   --danger-border: #6b2a24;
   --danger-foreground: #f2a59c;
+  --info: #16263a;
+  --info-foreground: #a9cdf0;
+  --info-strong: #5b9bd5;
+  --layer-1: #8fd9b8;
+  --layer-2: #4fb38a;
+  --layer-3: #2f8463;
+  --layer-4: #a5cbb9;
+  --layer-5: #5f7d70;
+  --layer-6: #d3ae6f;
+  --layer-7: #96783f;
+  --layer-empty: #3a4741;
   --code: #0b120f;
   --code-header: #14201b;
   --code-foreground: #e3ece7;
@@ -88,6 +111,17 @@
   --color-danger: var(--danger);
   --color-danger-border: var(--danger-border);
   --color-danger-foreground: var(--danger-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-strong: var(--info-strong);
+  --color-layer-1: var(--layer-1);
+  --color-layer-2: var(--layer-2);
+  --color-layer-3: var(--layer-3);
+  --color-layer-4: var(--layer-4);
+  --color-layer-5: var(--layer-5);
+  --color-layer-6: var(--layer-6);
+  --color-layer-7: var(--layer-7);
+  --color-layer-empty: var(--layer-empty);
   --color-code: var(--code);
   --color-code-header: var(--code-header);
   --color-code-foreground: var(--code-foreground);
@@ -125,6 +159,11 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+}
+
+/* Space kept free for the answer, in the context bar. */
+@utility hatch {
+  background: repeating-linear-gradient(135deg, var(--layer-empty) 0 3px, var(--muted) 3px 6px);
 }
 
 /* ---------- Chat answer Markdown (F1). Spacing and type follow the chat mockup. ---------- */

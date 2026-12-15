@@ -1,0 +1,64 @@
+/** What the server's context builder will record for each answer (plan section 10). */
+import type { AttachmentPart, ContextLayer, ContextManifest, Generation, Message, Usage } from '@/api/types'
+import { activeThread, type Db } from './db'
+
+export const PROMPT_VERSION = 'system/general@v3'
+const PASSAGE_TOKENS = 530
+
+export const estimateTokens = (text: string) => Math.ceil(text.length / 4)
+
+/** Files attached to any of these messages, newest last. */
+export const attachmentsIn = (messages: Pick<Message, 'content'>[]): AttachmentPart[] =>
+  messages.flatMap((m) => m.content.filter((p) => p.type === 'attachment'))
+
+const textLength = (content: Array<{ type: string; text?: string }>) =>
+  // Reasoning is never sent back to the model, so it doesn't count.
+  content.reduce((sum, p) => sum + (p.type === 'text' ? (p.text?.length ?? 0) : 0), 0)
+
+export function buildManifest(db: Db, generation: Generation, scenario: string): ContextManifest {
+  const conversation = db.conversations.get(generation.conversationId)
+  const model = db.models.find((m) => m.id === generation.modelId)!
+  const project = conversation?.projectId ? db.projects.get(conversation.projectId) : undefined
+
+  const answerIndex = (thread: { id: string }[]) => thread.findIndex((m) => m.id === generation.assistantMessageId)
+  const thread = activeThread(db, generation.conversationId)
+  const before = thread.slice(0, Math.max(0, answerIndex(thread)))
+  const request = before.at(-1)
+  const history = before.slice(0, -1)
+  const long = scenario === 'truncated'
+  // One passage per attached file still stored, unless the scenario scripts its own four.
+  const attached = new Set(attachmentsIn(before).map((a) => a.documentId).filter((id) => db.documents.has(id))).size
+  const passages = scenario === 'documents' ? 4 : attached
+
+  const layers: ContextLayer[] = [
+    { kind: 'system_instructions', tokens: 812 },
+    { kind: 'custom_instructions', tokens: 240, included: 1 },
+    ...(project?.instructions ? [{ kind: 'project_instructions' as const, tokens: estimateTokens(project.instructions), included: 1 }] : []),
+    { kind: 'current_request', tokens: 180 + Math.ceil(textLength(request?.content ?? []) / 4) },
+    {
+      kind: 'recent_messages',
+      tokens: long ? 10_600 : Math.ceil(history.reduce((sum, m) => sum + textLength(m.content), 0) / 4),
+      included: long ? 24 : history.length,
+      available: long ? 24 : history.length,
+    },
+    { kind: 'document_passages', tokens: passages * PASSAGE_TOKENS, included: passages },
+    { kind: 'memories', tokens: 0, included: 0 },
+    { kind: 'summary', tokens: 0 },
+  ]
+  return {
+    contextWindow: model.contextWindow,
+    estimatedPromptTokens: layers.reduce((sum, l) => sum + l.tokens, 0),
+    reservedOutputTokens: model.maxOutputTokens ?? 2048,
+    layers,
+  }
+}
+
+/** Far fewer tokens counted than estimated means the runtime silently cut the prompt. */
+export function truncationFor(usage: Usage): 'none' | 'suspected' {
+  return usage.estimatedPromptTokens !== undefined && usage.promptTokens < usage.estimatedPromptTokens * 0.8 ? 'suspected' : 'none'
+}
+
+export function optionsFor(db: Db, modelId: string) {
+  const model = db.models.find((m) => m.id === modelId)!
+  return { runtimeModel: model.runtimeModel, numCtx: model.contextWindow, keepAlive: '10m' }
+}

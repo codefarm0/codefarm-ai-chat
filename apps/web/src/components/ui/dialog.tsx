@@ -89,3 +89,20 @@ export function DrawerContent({
     </Primitive.Portal>
   )
 }
+
+/** A panel from the right, for details that sit beside the page on wide screens. */
+export function SheetContent({ className, label, children, ...props }: ComponentProps<typeof Primitive.Content> & { label: string }) {
+  return (
+    <Primitive.Portal>
+      <Primitive.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
+      <Primitive.Content
+        aria-describedby={undefined}
+        className={cn('fixed inset-y-0 right-0 z-40 flex w-full max-w-[420px] outline-none', className)}
+        {...props}
+      >
+        <Primitive.Title className="sr-only">{label}</Primitive.Title>
+        {children}
+      </Primitive.Content>
+    </Primitive.Portal>
+  )
+}

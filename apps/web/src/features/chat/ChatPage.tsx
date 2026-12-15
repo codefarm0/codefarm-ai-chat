@@ -1,8 +1,8 @@
-import { Archive, Menu, MessageCircleDashed, SquarePen } from 'lucide-react'
+import { Archive, Folder, Menu, MessageCircleDashed, SquarePen } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
-import { useConversation, useThread } from '@/api/queries'
+import { useConversation, useProjects, useThread } from '@/api/queries'
 import type { Conversation } from '@/api/types'
 import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
@@ -12,8 +12,11 @@ import { useStreamStore } from '@/stores/streams'
 import { toast, toastError } from '@/stores/toast'
 import { ConversationMenu } from '../conversations/ConversationMenu'
 import { useConversationActions } from '../conversations/useConversationActions'
+import { ContextButton, Inspector } from '../inspector/Inspector'
+import { useInspector } from '../inspector/store'
 import type { LayoutContext } from '../layout/AppLayout'
 import { useShortcutsStore } from '../shortcuts/store'
+import { WaitingBar } from './ApprovalCard'
 import { Composer } from './Composer'
 import { MessageList } from './MessageList'
 import { ModelPicker } from './ModelPicker'
@@ -43,7 +46,7 @@ function Header({ title, model, mobileModel, actions }: { title?: ReactNode; mod
         {title}
         <div className="max-w-full md:hidden">{mobileModel}</div>
       </div>
-      <div className="hidden w-[220px] shrink-0 justify-end md:flex">{actions}</div>
+      <div className="hidden w-[220px] shrink-0 items-center justify-end md:flex">{actions}</div>
       <Link to="/" aria-label="New chat" className="flex size-11 shrink-0 items-center justify-center rounded-[10px] hover:bg-muted md:hidden">
         <SquarePen className="size-5" aria-hidden />
       </Link>
@@ -122,6 +125,19 @@ function Welcome({ onSend, sending }: { onSend: (text: string) => void; sending:
   )
 }
 
+/** Says which project the chat belongs to, and so which files and instructions it uses. */
+function ProjectLink({ projectId }: { projectId: string }) {
+  const project = useProjects().data?.find((p) => p.id === projectId)
+  if (!project) return null
+  return (
+    <Link to={`/projects/${project.id}`} className="hidden max-w-full items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground md:flex">
+      <Folder className="size-3.5 shrink-0" aria-hidden />
+      <span className="sr-only">Project: </span>
+      <span className="truncate">{project.name}</span>
+    </Link>
+  )
+}
+
 function ConversationNotices({ conversation }: { conversation: Conversation }) {
   const { restore } = useConversationActions()
   if (conversation.isTemporary) {
@@ -182,6 +198,9 @@ export function ChatPage() {
     }
   }, [conversationId, thread.data, follow])
 
+  // The panel belongs to one chat.
+  useEffect(() => () => useInspector.getState().close(), [conversationId])
+
   const generationId = lastActive ? last?.generationId : undefined
   // Escape stops the answer, from anywhere on the page.
   useEffect(() => {
@@ -191,7 +210,7 @@ export function ChatPage() {
   }, [generationId, stop])
 
   const onSend = (text: string) => {
-    if (!conversationId) useComposerStore.getState().setPending(NEW_CHAT, text)
+    if (!conversationId) useComposerStore.getState().setPending(NEW_CHAT, { text, attachments: [] })
     void send(conversationId, text).finally(() => useComposerStore.getState().setPending(NEW_CHAT, undefined))
   }
   const onStop = () => {
@@ -219,42 +238,61 @@ export function ChatPage() {
       () => toastError('Couldn’t change the model. Try again.'),
     )
   }
+  const approval = lastActive ? lastLive?.answer.pendingApproval : undefined
+  const lastAnswer = messages.findLast((m) => m.role === 'assistant')
   return (
-    <>
-      <Header
-        title={
-          <h1 className="max-w-full truncate text-center font-display text-[15px] font-semibold md:text-base">
-            {c?.title}
-            {c?.isTemporary && <span className="sr-only"> (temporary chat)</span>}
-          </h1>
-        }
-        model={c && <ModelPicker value={c.defaultModelId} onChange={changeModel} />}
-        mobileModel={c && <ModelPicker value={c.defaultModelId} onChange={changeModel} variant="subtitle" />}
-        actions={c && <ConversationMenu conversation={c} label="More conversation actions" />}
-      />
-      {c && <ConversationNotices conversation={c} />}
-      {notFound ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <h2 className="font-display text-xl font-semibold">This chat doesn’t exist</h2>
-          <p className="text-sm text-muted-foreground">It may have been deleted.</p>
-          <Link to="/" className="text-sm font-medium text-primary underline">
-            Start a new chat
-          </Link>
-        </div>
-      ) : thread.isError ? (
-        <div role="alert" className="m-6 rounded-xl border border-danger-border bg-danger p-4 text-sm text-danger-foreground">
-          Couldn’t load this chat. {thread.error.message}
-        </div>
-      ) : thread.isLoading ? (
-        <p className="flex-1 p-8 text-center text-sm text-muted-foreground">Loading…</p>
-      ) : (
-        <MessageList conversationId={conversationId} messages={messages} pendingText={pending} locked={!!lastActive} />
-      )}
-      {!notFound && (
-        <div className="mx-auto w-full max-w-[808px] px-3 pt-3 pb-4 sm:px-6 sm:pb-5">
-          <Composer draftKey={conversationId} busy={!!lastActive} sending={pending !== undefined} onSend={onSend} onStop={onStop} />
-        </div>
-      )}
-    </>
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header
+          title={
+            <>
+              <h1 className="max-w-full truncate text-center font-display text-[15px] font-semibold md:text-base">
+                {c?.title}
+                {c?.isTemporary && <span className="sr-only"> (temporary chat)</span>}
+              </h1>
+              {c?.projectId && <ProjectLink projectId={c.projectId} />}
+            </>
+          }
+          model={c && <ModelPicker value={c.defaultModelId} onChange={changeModel} />}
+          mobileModel={c && <ModelPicker value={c.defaultModelId} onChange={changeModel} variant="subtitle" />}
+          actions={
+            c && (
+              <>
+                {lastAnswer?.generationId && <ContextButton message={lastAnswer} />}
+                <ConversationMenu conversation={c} label="More conversation actions" />
+              </>
+            )
+          }
+        />
+        {c && <ConversationNotices conversation={c} />}
+        {notFound ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+            <h2 className="font-display text-xl font-semibold">This chat doesn’t exist</h2>
+            <p className="text-sm text-muted-foreground">It may have been deleted.</p>
+            <Link to="/" className="text-sm font-medium text-primary underline">
+              Start a new chat
+            </Link>
+          </div>
+        ) : thread.isError ? (
+          <div role="alert" className="m-6 rounded-xl border border-danger-border bg-danger p-4 text-sm text-danger-foreground">
+            Couldn’t load this chat. {thread.error.message}
+          </div>
+        ) : thread.isLoading ? (
+          <p className="flex-1 p-8 text-center text-sm text-muted-foreground">Loading…</p>
+        ) : (
+          <MessageList conversationId={conversationId} messages={messages} pending={pending} locked={!!lastActive} />
+        )}
+        {!notFound && (
+          <div className="mx-auto w-full max-w-[808px] px-3 pt-3 pb-4 sm:px-6 sm:pb-5">
+            {approval ? (
+              <WaitingBar tool={approval.name} onCancel={onStop} />
+            ) : (
+              <Composer draftKey={conversationId} busy={!!lastActive} sending={pending !== undefined} onSend={onSend} onStop={onStop} />
+            )}
+          </div>
+        )}
+      </div>
+      <Inspector messages={messages} />
+    </div>
   )
 }

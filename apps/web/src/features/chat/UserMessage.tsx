@@ -1,11 +1,13 @@
 import { Pencil } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { Message } from '@/api/types'
+import type { AttachmentPart, Message } from '@/api/types'
 import { Button } from '@/components/ui/button'
+import { SentAttachments } from './Attachments'
 import { toSendError, useChatActions } from './useChatActions'
 import { VersionSwitcher } from './VersionSwitcher'
 
 export const messageText = (m: Message) => m.content.map((p) => (p.type === 'text' ? p.text : '')).join('')
+export const messageAttachments = (m: Message) => m.content.filter((p): p is AttachmentPart => p.type === 'attachment')
 
 function EditBox({ initial, onCancel, onSave }: { initial: string; onCancel: () => void; onSave: (text: string) => Promise<void> }) {
   const [text, setText] = useState(initial)
@@ -90,12 +92,14 @@ function EditBox({ initial, onCancel, onSave }: { initial: string; onCancel: () 
 
 export function UserMessage({
   text,
+  attachments = [],
   sending = false,
   message,
   conversationId,
   locked = false,
 }: {
   text: string
+  attachments?: Array<{ fileName: string; sizeBytes: number }>
   sending?: boolean
   /** Absent for the optimistic copy shown while sending. */
   message?: Message
@@ -114,6 +118,7 @@ export function UserMessage({
 
   return (
     <div className="flex flex-col items-end gap-1" data-testid="user-message">
+      <SentAttachments files={attachments} />
       {editing && message && conversationId ? (
         <EditBox
           initial={text}

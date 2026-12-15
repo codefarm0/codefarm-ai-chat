@@ -5,9 +5,12 @@
 import { http, HttpResponse, type HttpResponseResolver } from 'msw'
 import { encodeComment, encodeEvent, encodeRetry } from '@/api/sse'
 import type {
+  ApproveToolRequest,
+  AttachmentPart,
   Conversation,
   ConversationPage,
   CreateConversationRequest,
+  CreateProjectRequest,
   ConversationSearchResult,
   EditMessageRequest,
   ErrorCode,
@@ -22,6 +25,7 @@ import type {
   SendMessageRequest,
   SetActiveLeafRequest,
   UpdateConversationRequest,
+  UpdateProjectRequest,
 } from '@/api/types'
 import {
   activeThread,
@@ -29,16 +33,20 @@ import {
   createDb,
   deepestLeaf,
   deleteConversation,
+  deleteProject,
   insertMessage,
   purgeExpiredTemporary,
+  purgeUnsentAttachments,
   touch,
   uuid,
   withSiblings,
   type Db,
 } from './db'
+import { advance, detectType, MAX_FILE_BYTES, startProcessing, toDocument, type StoredDocument } from './documents'
 import { exportFileName, exportJson, exportMarkdown } from './export'
+import { optionsFor, PROMPT_VERSION } from './manifest'
 import { toDb, type MockSnapshot } from './persist'
-import { matchConversation } from './search'
+import { matchConversation, plainText } from './search'
 import { getMockSettings, type ScenarioId } from './settings'
 import { SimulatorEngine } from './simulator/engine'
 import { modelUnavailable, scenarios } from './simulator/scenarios'
@@ -56,6 +64,9 @@ const PROBLEM_TITLES: Partial<Record<ErrorCode, string>> = {
   CONTEXT_TOO_LARGE: 'Message too large',
   MODEL_NOT_FOUND: 'Unknown model',
   CONFLICT: 'Conflict',
+  ATTACHMENT_NOT_READY: 'A file isn’t ready',
+  FILE_TOO_LARGE: 'File too large',
+  UNSUPPORTED_FILE_TYPE: 'File type not supported',
 }
 
 export function problem(status: number, code: ErrorCode, detail?: string) {
@@ -91,6 +102,7 @@ export interface MockBackend {
 export function createMockBackend(options: { restore?: MockSnapshot } = {}): MockBackend {
   const db = options.restore ? toDb(options.restore) : createDb()
   purgeExpiredTemporary(db)
+  purgeUnsentAttachments(db)
   const engine = new SimulatorEngine(db, { delayScale: () => getMockSettings().delayScale })
   const connections: StreamConnection[] = []
 
@@ -190,6 +202,10 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
       errorCode: null,
       errorDetail: null,
       usage: null,
+      contextManifest: null,
+      promptVersion: PROMPT_VERSION,
+      options: optionsFor(db, model.id),
+      truncation: null,
       queuedAt: new Date().toISOString(),
       startedAt: null,
       firstTokenAt: null,
@@ -203,6 +219,34 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
     const key: ScenarioId = settings.ollamaDown ? 'model_unavailable' : settings.scenario
     engine.start(generationId, settings.ollamaDown ? modelUnavailable : scenarios[key], { key })
     return { userMessageId: parentMessageId, assistantMessageId: assistant.id, generationId }
+  }
+
+  /** Start of the latest answer on the active branch, for the project page. */
+  function previewOf(c: Conversation): string | null {
+    const last = activeThread(db, c.id).findLast((m) => m.role === 'assistant')
+    return (last && plainText(last.content).slice(0, 140)) || null
+  }
+
+  /** Brings a document up to date before it is read: the mock's background job. */
+  function current(doc: StoredDocument) {
+    const { delayScale, ollamaDown } = getMockSettings()
+    advance(doc, { delayScale, ollamaDown })
+    return toDocument(doc)
+  }
+
+  /** The files to send, or the problem to answer with. Attaches nothing yet. */
+  function checkAttachments(ids: string[], conversationId: string): StoredDocument[] | HttpResponse<any> {
+    if (ids.length > 10) return problem(400, 'VALIDATION_FAILED', 'Attach up to 10 files.')
+    const files: StoredDocument[] = []
+    for (const id of new Set(ids)) {
+      const doc = db.documents.get(id)
+      if (!doc || doc.scope !== 'chat' || (doc.conversationId && doc.conversationId !== conversationId)) {
+        return problem(400, 'VALIDATION_FAILED', 'An attached file is no longer available. Remove it and attach it again.')
+      }
+      if (current(doc).status !== 'ready') return problem(409, 'ATTACHMENT_NOT_READY', `${doc.fileName} isn’t ready yet.`)
+      files.push(doc)
+    }
+    return files
   }
 
   return [
@@ -257,12 +301,13 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         purgeExpiredTemporary(db)
         const url = new URL(request.url)
         const status = url.searchParams.get('status') ?? 'active'
+        const projectId = url.searchParams.get('projectId')
         const limit = Math.min(Number(url.searchParams.get('limit') ?? 30), 100)
         const offset = Number(url.searchParams.get('cursor') ?? 0)
         const all = [...db.conversations.values()]
-          .filter((c) => c.status === status && !c.isTemporary)
+          .filter((c) => c.status === status && !c.isTemporary && (!projectId || c.projectId === projectId))
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        const items = all.slice(offset, offset + limit)
+        const items = all.slice(offset, offset + limit).map((c) => ({ ...c, preview: previewOf(c) }))
         const page: ConversationPage = {
           items,
           nextCursor: offset + limit < all.length ? String(offset + limit) : null,
@@ -277,9 +322,11 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         if (body.modelId && !db.models.some((m) => m.id === body.modelId)) {
           return problem(400, 'MODEL_NOT_FOUND', `No model called ${body.modelId}.`)
         }
+        if (body.projectId && !db.projects.has(body.projectId)) return problem(400, 'VALIDATION_FAILED', 'That project doesn’t exist.')
         const conversation = createConversation(db, {
           ...(body.title ? { title: body.title } : {}),
           ...(body.modelId ? { defaultModelId: body.modelId } : {}),
+          ...(body.projectId ? { projectId: body.projectId } : {}),
           isTemporary: body.isTemporary ?? false,
         })
         return HttpResponse.json(conversation, { status: 201 })
@@ -319,6 +366,7 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         const body = (await request.json()) as UpdateConversationRequest
         if (Object.keys(body).length === 0) return problem(400, 'VALIDATION_FAILED', 'Nothing to change.')
         if (body.title !== undefined && !body.title.trim()) return problem(400, 'VALIDATION_FAILED', 'A chat needs a name.')
+        if (body.projectId && !db.projects.has(body.projectId)) return problem(400, 'VALIDATION_FAILED', 'That project doesn’t exist.')
         if (body.defaultModelId !== undefined) {
           if (!db.models.some((m) => m.id === body.defaultModelId)) {
             return problem(400, 'MODEL_NOT_FOUND', `No model called ${body.defaultModelId}.`)
@@ -410,12 +458,19 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         const large = tooLarge(model, body.text)
         if (large) return large
 
+        const files = checkAttachments(body.attachmentIds ?? [], c.id)
+        if (!Array.isArray(files)) return files
+        for (const f of files) f.conversationId = c.id
+
         const parentMessageId = body.parentMessageId ?? c.activeLeafMessageId ?? null
         const user = insertMessage(db, {
           conversationId: c.id,
           parentMessageId,
           role: 'user',
-          content: [{ type: 'text', text: body.text }],
+          content: [
+            ...files.map((f): AttachmentPart => ({ type: 'attachment', documentId: f.id, fileName: f.fileName, mimeType: f.mimeType, sizeBytes: f.sizeBytes })),
+            { type: 'text', text: body.text },
+          ],
           status: 'complete',
         })
         if (c.titleSource === 'default') {
@@ -475,7 +530,7 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
           conversationId: c.id,
           parentMessageId: original.parentMessageId,
           role: 'user',
-          content: [{ type: 'text', text: body.text }],
+          content: [...original.content.filter((p) => p.type === 'attachment'), { type: 'text', text: body.text }],
           status: 'complete',
         })
         const accepted = startGeneration(c, edited.id, model)
@@ -586,14 +641,153 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
       })
     }),
 
+    // ---------- Projects ----------
+    http.get(`${BASE}/projects`, authed(() => HttpResponse.json([...db.projects.values()].sort((a, b) => a.name.localeCompare(b.name))))),
+    http.post(
+      `${BASE}/projects`,
+      authed(async ({ request }) => {
+        const body = (await request.json()) as CreateProjectRequest
+        if (!body.name?.trim()) return problem(400, 'VALIDATION_FAILED', 'A project needs a name.')
+        const at = new Date().toISOString()
+        const project = { id: uuid(), name: body.name.trim(), instructions: body.instructions?.trim() ?? '', createdAt: at, updatedAt: at }
+        db.projects.set(project.id, project)
+        return HttpResponse.json(project, { status: 201 })
+      }),
+    ),
+    http.get(
+      `${BASE}/projects/:projectId`,
+      authed(({ params }) => {
+        const project = db.projects.get(params.projectId as string)
+        return project ? HttpResponse.json(project) : problem(404, 'NOT_FOUND')
+      }),
+    ),
+    http.patch(
+      `${BASE}/projects/:projectId`,
+      authed(async ({ params, request }) => {
+        const project = db.projects.get(params.projectId as string)
+        if (!project) return problem(404, 'NOT_FOUND')
+        const body = (await request.json()) as UpdateProjectRequest
+        if (Object.keys(body).length === 0) return problem(400, 'VALIDATION_FAILED', 'Nothing to change.')
+        if (body.name !== undefined && !body.name.trim()) return problem(400, 'VALIDATION_FAILED', 'A project needs a name.')
+        if (body.name !== undefined) project.name = body.name.trim()
+        if (body.instructions !== undefined) project.instructions = body.instructions.trim()
+        project.updatedAt = new Date().toISOString()
+        return HttpResponse.json(project)
+      }),
+    ),
+    http.delete(
+      `${BASE}/projects/:projectId`,
+      authed(({ params }) => {
+        const id = params.projectId as string
+        if (!db.projects.has(id)) return problem(404, 'NOT_FOUND')
+        deleteProject(db, id)
+        return new HttpResponse(null, { status: 204 })
+      }),
+    ),
+
+    // ---------- Documents ----------
+    http.get(
+      `${BASE}/documents`,
+      authed(({ request }) => {
+        purgeUnsentAttachments(db)
+        const projectId = new URL(request.url).searchParams.get('projectId')
+        const listed = (d: StoredDocument) => {
+          if (d.scope !== 'chat') return true
+          const chat = d.conversationId ? db.conversations.get(d.conversationId) : undefined
+          return !!chat && !chat.isTemporary
+        }
+        const items = [...db.documents.values()]
+          .filter((d) => (projectId ? d.projectId === projectId : listed(d)))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        return HttpResponse.json(items.map(current))
+      }),
+    ),
+    http.post(
+      `${BASE}/documents`,
+      authed(async ({ request }) => {
+        const form = await request.formData()
+        const file = form.get('file')
+        const projectId = (form.get('projectId') as string | null) || null
+        const forChat = form.get('forChat') === 'true'
+        if (forChat && projectId) return problem(400, 'VALIDATION_FAILED', 'A file belongs to a chat or a project, not both.')
+        if (!(file instanceof File)) return problem(400, 'VALIDATION_FAILED', 'Choose a file to upload.')
+        if (projectId && !db.projects.has(projectId)) return problem(400, 'VALIDATION_FAILED', 'That project doesn’t exist.')
+        if (file.size === 0) return problem(400, 'VALIDATION_FAILED', 'This file is empty.')
+        if (file.size > MAX_FILE_BYTES) return problem(413, 'FILE_TOO_LARGE', 'Files can be up to 25 MB.')
+        const mimeType = detectType(file.name, new Uint8Array(await file.slice(0, 1024).arrayBuffer()))
+        if (!mimeType) return problem(415, 'UNSUPPORTED_FILE_TYPE', 'Use a PDF, Markdown or text file.')
+        const scope = forChat ? 'chat' : projectId ? 'project' : 'library'
+        if (!forChat && [...db.documents.values()].some((d) => d.scope === scope && d.projectId === projectId && d.fileName === file.name)) {
+          return problem(409, 'CONFLICT', 'A file with this name is already here. Delete it first to replace it.')
+        }
+        const at = new Date().toISOString()
+        const doc: StoredDocument = {
+          id: uuid(),
+          scope,
+          projectId,
+          conversationId: null,
+          fileName: file.name,
+          mimeType,
+          sizeBytes: file.size,
+          status: 'processing',
+          stage: 'queued',
+          progress: { percent: 0 },
+          pageCount: mimeType === 'application/pdf' ? Math.max(1, Math.round(file.size / 30_000)) : null,
+          chunkCount: null,
+          errorCode: null,
+          errorDetail: null,
+          createdAt: at,
+          updatedAt: at,
+          job: null,
+        }
+        startProcessing(doc)
+        db.documents.set(doc.id, doc)
+        return HttpResponse.json(toDocument(doc), { status: 201 })
+      }),
+    ),
+    http.get(
+      `${BASE}/documents/:documentId`,
+      authed(({ params }) => {
+        const doc = db.documents.get(params.documentId as string)
+        return doc ? HttpResponse.json(current(doc)) : problem(404, 'NOT_FOUND')
+      }),
+    ),
+    http.delete(
+      `${BASE}/documents/:documentId`,
+      authed(({ params }) =>
+        db.documents.delete(params.documentId as string) ? new HttpResponse(null, { status: 204 }) : problem(404, 'NOT_FOUND'),
+      ),
+    ),
+    http.post(
+      `${BASE}/documents/:documentId/reprocess`,
+      authed(({ params }) => {
+        const doc = db.documents.get(params.documentId as string)
+        if (!doc) return problem(404, 'NOT_FOUND')
+        current(doc)
+        if (doc.status === 'processing') return problem(409, 'CONFLICT', 'This file is already being processed.')
+        startProcessing(doc)
+        return HttpResponse.json(toDocument(doc), { status: 202 })
+      }),
+    ),
+
     // ---------- Tools ----------
     http.post(
       `${BASE}/tool-executions/:executionId/approve`,
-      authed(({ params }) =>
-        engine.decide(params.executionId as string, 'approved')
+      authed(async ({ params, request }) => {
+        const id = params.executionId as string
+        const approval = engine.pendingApproval(id)
+        if (!approval) return problem(409, 'CONFLICT', 'This approval is no longer pending.')
+        const text = await request.text()
+        const edited = (text ? (JSON.parse(text) as ApproveToolRequest) : {}).arguments
+        if (edited) {
+          const sameKeys = Object.keys(edited).sort().join() === Object.keys(approval.arguments).sort().join()
+          const filled = Object.values(edited).every((v) => typeof v !== 'string' || v.trim() !== '')
+          if (!sameKeys || !filled) return problem(400, 'VALIDATION_FAILED', 'Fill in every field.')
+        }
+        return engine.decide(id, 'approved', edited)
           ? new HttpResponse(null, { status: 204 })
-          : problem(409, 'CONFLICT', 'This approval is no longer pending.'),
-      ),
+          : problem(409, 'CONFLICT', 'This approval is no longer pending.')
+      }),
     ),
     http.post(
       `${BASE}/tool-executions/:executionId/reject`,

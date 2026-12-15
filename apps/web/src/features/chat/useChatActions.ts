@@ -9,18 +9,19 @@ import { useCallback } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError } from '@/api/client'
 import {
+  approveToolExecution,
   cancelGeneration,
   createConversation,
-  decideToolExecution,
   editMessage,
   regenerateMessage,
+  rejectToolExecution,
   sendMessage,
   setActiveLeaf,
   setFeedback,
 } from '@/api/mutations'
 import { queryKeys, threadQuery } from '@/api/queries'
 import type { Conversation, FeedbackRating, MessageThread } from '@/api/types'
-import { NEW_CHAT, useComposerStore, type SendError } from '@/stores/composer'
+import { NEW_CHAT, projectDraftKey, useComposerStore, type SendError } from '@/stores/composer'
 import { startStream } from '@/stores/streams'
 
 export function toSendError(e: unknown): SendError {
@@ -52,28 +53,37 @@ export function useChatActions() {
   )
 
   const send = useCallback(
-    async (conversationId: string | undefined, text: string) => {
+    async (conversationId: string | undefined, text: string, projectId?: string) => {
       const store = useComposerStore.getState()
-      store.setError(conversationId ?? NEW_CHAT, undefined)
-      store.setDraft(conversationId ?? NEW_CHAT, '')
+      const origin = conversationId ?? (projectId ? projectDraftKey(projectId) : NEW_CHAT)
+      store.setError(origin, undefined)
+      store.setDraft(origin, '')
+      const files = store.attachments[origin] ?? []
+      store.setAttachments(origin, () => [])
       let id = conversationId
       try {
         if (!id) {
           const { modelId, temporary } = store.newChat
-          const created = await createConversation({ ...(modelId ? { modelId } : {}), isTemporary: temporary })
+          const created = await createConversation({
+            ...(modelId ? { modelId } : {}),
+            // A project keeps its chats, so they are never temporary.
+            ...(projectId ? { projectId } : { isTemporary: temporary }),
+          })
           id = created.id
           queryClient.setQueryData(queryKeys.conversation(id), created)
           // The next new chat starts as a normal one again.
-          store.setNewChat({ temporary: false })
+          if (!projectId) store.setNewChat({ temporary: false })
           void navigate(`/c/${id}`)
         }
-        store.setPending(id, text)
-        const accepted = await sendMessage(id, text, crypto.randomUUID())
+        store.setPending(id, { text, attachments: files })
+        const accepted = await sendMessage(id, text, crypto.randomUUID(), files.flatMap((f) => f.documentId ?? []))
         follow(id, accepted.generationId)
+        if (files.length > 0) void queryClient.invalidateQueries({ queryKey: queryKeys.allDocuments })
         await refresh(id)
       } catch (e) {
-        const key = id ?? NEW_CHAT
+        const key = id ?? origin
         store.setDraft(key, text)
+        store.setAttachments(key, (added) => [...files, ...added])
         store.setError(key, toSendError(e))
         if (id) void refresh(id).catch(() => {})
       } finally {
@@ -139,7 +149,5 @@ export function useChatActions() {
 
   const stop = useCallback((generationId: string) => cancelGeneration(generationId), [])
 
-  const decide = useCallback((executionId: string, approve: boolean) => decideToolExecution(executionId, approve), [])
-
-  return { send, edit, retry, switchVersion, rate, stop, decide, follow }
+  return { send, edit, retry, switchVersion, rate, stop, approve: approveToolExecution, reject: rejectToolExecution, follow }
 }

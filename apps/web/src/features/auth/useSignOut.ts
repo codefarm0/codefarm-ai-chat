@@ -3,6 +3,7 @@ import { useCallback } from 'react'
 import { useNavigate } from 'react-router'
 import { logout } from '@/api/mutations'
 import { useComposerStore } from '@/stores/composer'
+import { useInspector } from '../inspector/store'
 import { resetStreams } from '@/stores/streams'
 import { toastError } from '@/stores/toast'
 
@@ -18,7 +19,8 @@ export function useSignOut() {
       return
     }
     resetStreams()
-    useComposerStore.setState({ drafts: {}, errors: {}, pending: {}, newChat: { temporary: false } })
+    useInspector.getState().close()
+    useComposerStore.setState({ drafts: {}, errors: {}, attachments: {}, pending: {}, newChat: { temporary: false } })
     // Clear first: the sign-in page would otherwise still see the cached user and bounce back.
     queryClient.clear()
     await navigate('/login', { replace: true })
