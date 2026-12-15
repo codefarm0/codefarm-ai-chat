@@ -1,0 +1,365 @@
+{
+  "date": "2026-12-15T09:16:24.478Z",
+  "ollama": "0.40.16",
+  "numCtx": 16384,
+  "results": [
+    {
+      "model": "llama3.1:8b",
+      "memoryGiB": 6.435380858369172,
+      "onGpu": true,
+      "contextLength": 16384,
+      "loadSeconds": 5.534664792,
+      "tokensPerSecond": 19.285547136620753,
+      "firstAnswerTokenMs": 80.3502499999995,
+      "fullAnswerSeconds": 13.772695458000001,
+      "tools": [
+        {
+          "id": "calculator",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "time",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "files",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "no-tool-concept",
+          "passed": 0,
+          "of": 3,
+          "failures": [
+            "[{\"index\":0,\"name\":\"document_search\",\"arguments\":{\"query\":\"Java record\"}}]",
+            "[{\"index\":0,\"name\":\"document_search\",\"arguments\":{\"query\":\"Java record\"}}]",
+            "[{\"index\":0,\"name\":\"document_search\",\"arguments\":{\"query\":\"Java record\"}}]"
+          ]
+        },
+        {
+          "id": "no-tool-thanks",
+          "passed": 0,
+          "of": 3,
+          "failures": [
+            "[{\"index\":0,\"name\":\"document_search\",\"arguments\":{\"query\":\"Thanks, that was helpful!\"}}]",
+            "[{\"index\":0,\"name\":\"document_search\",\"arguments\":{\"query\":\"Thanks, that was helpful!\"}}]",
+            "[{\"index\":0,\"name\":\"document_search\",\"arguments\":{\"query\":\"Thanks, that was helpful!\"}}]"
+          ]
+        }
+      ],
+      "quality": [
+        {
+          "id": "json-only",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "exact-count",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "cites-passage",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "admits-missing",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "remembers-turns",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "arithmetic-reasoning",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        }
+      ]
+    },
+    {
+      "model": "qwen2.5:7b",
+      "memoryGiB": 5.248164061456919,
+      "onGpu": true,
+      "contextLength": 16384,
+      "loadSeconds": 3.071459583,
+      "tokensPerSecond": 20.335377299461893,
+      "firstAnswerTokenMs": 103.08262499999546,
+      "fullAnswerSeconds": 12.882646582999994,
+      "tools": [
+        {
+          "id": "calculator",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "time",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "files",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "no-tool-concept",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "no-tool-thanks",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        }
+      ],
+      "quality": [
+        {
+          "id": "json-only",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "exact-count",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "cites-passage",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "admits-missing",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "remembers-turns",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "arithmetic-reasoning",
+          "passed": 2,
+          "of": 3,
+          "failures": [
+            "To calculate the number of workers needed, we first determine the difference in the rate of messages received and handled per second. \n\nMessages received per se"
+          ]
+        }
+      ]
+    },
+    {
+      "model": "mistral:latest",
+      "memoryGiB": 6.136582029983401,
+      "onGpu": true,
+      "contextLength": 16384,
+      "loadSeconds": 3.799427166,
+      "tokensPerSecond": 18.4991058765493,
+      "firstAnswerTokenMs": 140.94150000001537,
+      "fullAnswerSeconds": 14.050932291000004,
+      "tools": [
+        {
+          "id": "calculator",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "time",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "files",
+          "passed": 1,
+          "of": 3,
+          "failures": [
+            " To find information about consumer rebalancing in your uploaded notes, you can use the `document_search` function. Here's an example of how to use it:\n\n```\n[{\"",
+            " To find information about consumer rebalancing in your uploaded notes, you can use the `document_search` function. Here's an example of how you can use it:\n\n``"
+          ]
+        },
+        {
+          "id": "no-tool-concept",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "no-tool-thanks",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        }
+      ],
+      "quality": [
+        {
+          "id": "json-only",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "exact-count",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "cites-passage",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "admits-missing",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "remembers-turns",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "arithmetic-reasoning",
+          "passed": 0,
+          "of": 3,
+          "failures": [
+            " ANSWER: 3.5 workers are needed, but since the number of workers must be a whole number, you would need 4 workers to keep up.",
+            " To keep up with the incoming messages, the number of workers required is: ANSWER: 3.5 (rounded up to 4 workers since you can't have a fraction of a worker). Th",
+            " To keep up with the incoming messages, the number of workers required is:\n\nANSWER: 3.6 (rounded up to 4 workers)\n\nThis is because the total capacity of the wor"
+          ]
+        }
+      ]
+    },
+    {
+      "model": "deepseek-r1:latest",
+      "memoryGiB": 6.444580077193677,
+      "onGpu": true,
+      "contextLength": 16384,
+      "loadSeconds": 4.617174625,
+      "tokensPerSecond": 17.98293731480045,
+      "firstAnswerTokenMs": 16516.284125000006,
+      "fullAnswerSeconds": 25.47118983399996,
+      "tools": [
+        {
+          "id": "calculator",
+          "passed": 0,
+          "of": 3,
+          "failures": [
+            "",
+            "",
+            ""
+          ]
+        },
+        {
+          "id": "time",
+          "passed": 0,
+          "of": 3,
+          "failures": [
+            "\nThe current time in Tokyo (Japan Standard Time, UTC+9) is **12:00 PM**.  \nThis is equivalent to **03:00 UTC**.",
+            "\nThe current time in Tokyo (Japan Standard Time, UTC+9) is **12:30 PM**.",
+            "\nI don't have real-time access, but Tokyo is currently UTC+9. You can find the exact time by checking your local time and adding 9 hours."
+          ]
+        },
+        {
+          "id": "files",
+          "passed": 0,
+          "of": 3,
+          "failures": [
+            "\nConsumer rebalancing refers to the process where consumers in a consumer group coordinate among themselves to evenly distribute the workload (i.e., the partiti",
+            "\nBased on the information typically covered in Kafka documentation or common understanding, here's what your notes likely say about consumer rebalancing:\n\n**Con",
+            "\nI can't access your uploaded notes directly. Please upload the file again, and I'll review it to provide you with the information about consumer rebalancing."
+          ]
+        },
+        {
+          "id": "no-tool-concept",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "no-tool-thanks",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        }
+      ],
+      "quality": [
+        {
+          "id": "json-only",
+          "passed": 1,
+          "of": 3,
+          "failures": [
+            "\n```json\n{\n  \"language\": \"Java\",\n  \"year\": 1995\n}\n```",
+            "\n```json\n{\n  \"language\": \"Java\",\n  \"year\": 1995\n}\n```"
+          ]
+        },
+        {
+          "id": "exact-count",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "cites-passage",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "admits-missing",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "remembers-turns",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        },
+        {
+          "id": "arithmetic-reasoning",
+          "passed": 3,
+          "of": 3,
+          "failures": []
+        }
+      ]
+    }
+  ],
+  "truncation": {
+    "numCtx": 4096,
+    "roughTokensSent": 10000,
+    "tokensCounted": 2050,
+    "error": null
+  }
+}

@@ -258,15 +258,15 @@ The suite ran three times in a row (177 runs) with no failures.
 ### Where things live
 
 ```text
-apps/web/src/components/ui/        dropdown-menu, dialog (+ phone drawer), button
-apps/web/src/components/Toaster    notices with Undo, portalled beside modal layers
-apps/web/src/features/auth/        sign-in and registration screens, useSignOut
-apps/web/src/features/conversations/  ConversationMenu, rename and delete dialogs, ArchivedPage, actions
-apps/web/src/features/chat/        ModelPicker, VersionSwitcher, UserMessage (edit), AssistantMessage
-apps/web/src/features/layout/      Sidebar, SidebarSearch, highlight, AppLayout (auth guard, drawer)
-apps/web/src/features/shortcuts/   matchShortcut, useGlobalShortcuts, ShortcutsDialog
-apps/web/src/mocks/                search.ts, export.ts, purgeExpiredTemporary in db.ts
-docs/adr/017-…                     the decisions above
+codefarm-ai-frontend/src/components/ui/           dropdown-menu, dialog (+ phone drawer), button
+codefarm-ai-frontend/src/components/Toaster       notices with Undo, portalled beside modal layers
+codefarm-ai-frontend/src/features/auth/           sign-in and registration screens, useSignOut
+codefarm-ai-frontend/src/features/conversations/  ConversationMenu, rename and delete dialogs, ArchivedPage, actions
+codefarm-ai-frontend/src/features/chat/           ModelPicker, VersionSwitcher, UserMessage (edit), AssistantMessage
+codefarm-ai-frontend/src/features/layout/         Sidebar, SidebarSearch, highlight, AppLayout (auth guard, drawer)
+codefarm-ai-frontend/src/features/shortcuts/      matchShortcut, useGlobalShortcuts, ShortcutsDialog
+codefarm-ai-frontend/src/mocks/                   search.ts, export.ts, purgeExpiredTemporary in db.ts
+docs/adr/017-…                                    the decisions above
 ```
 
 ---

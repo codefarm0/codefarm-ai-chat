@@ -270,13 +270,13 @@ The suite ran three times in a row (324 runs) with no failures.
 ### Where things live
 
 ```text
-apps/web/src/features/projects/    ProjectPage, ProjectDialog, useProjectActions
-apps/web/src/features/documents/   FilesPanel, DocumentsPage, describe, useDocumentActions
-apps/web/src/features/inspector/   Inspector, InspectorPanel, describe, store
-apps/web/src/features/chat/        ToolCard, ApprovalCard, Citations, tools, markdown/citations
-apps/web/src/components/           ConfirmDialog, ui/popover, ui/tabs, ui/dialog (+ sheet)
-apps/web/src/mocks/                documents.ts (pipeline), manifest.ts (context manifest)
-docs/adr/018-…                     the decisions above
+codefarm-ai-frontend/src/features/projects/   ProjectPage, ProjectDialog, useProjectActions
+codefarm-ai-frontend/src/features/documents/  FilesPanel, DocumentsPage, describe, useDocumentActions
+codefarm-ai-frontend/src/features/inspector/  Inspector, InspectorPanel, describe, store
+codefarm-ai-frontend/src/features/chat/       ToolCard, ApprovalCard, Citations, tools, markdown/citations
+codefarm-ai-frontend/src/components/          ConfirmDialog, ui/popover, ui/tabs, ui/dialog (+ sheet)
+codefarm-ai-frontend/src/mocks/               documents.ts (pipeline), manifest.ts (context manifest)
+docs/adr/018-…                                the decisions above
 ```
 
 ---

@@ -571,6 +571,11 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503':
+          description: Too many answers are already waiting for the model (`MODEL_BUSY`). Nothing was saved.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
 
   /messages/{messageId}/regenerate:
     parameters:
@@ -603,6 +608,11 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '409':
           description: A generation is already active in this conversation (`GENERATION_ACTIVE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503':
+          description: Too many answers are already waiting for the model (`MODEL_BUSY`). Nothing was saved.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -644,6 +654,11 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '413':
           description: The message does not fit the model's context window (`CONTEXT_TOO_LARGE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503':
+          description: Too many answers are already waiting for the model (`MODEL_BUSY`). Nothing was saved.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -1033,6 +1048,7 @@ components:
         - GENERATION_ENDED
         - CONTEXT_TOO_LARGE
         - MODEL_UNAVAILABLE
+        - MODEL_BUSY
         - MODEL_NOT_FOUND
         - INTERRUPTED
         - TOOL_LIMIT_REACHED

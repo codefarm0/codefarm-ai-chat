@@ -274,13 +274,13 @@ pnpm build               # production build; the mock stays in lazy chunks that 
 ### Where things live
 
 ```text
-apps/web/src/features/layout/      AppLayout (drawer on phones), Sidebar, RuntimeStatus
-apps/web/src/features/chat/        ChatPage, MessageList, AssistantMessage, Composer, notices
-apps/web/src/features/chat/markdown/  splitBlocks, Markdown, CodeBlock (Shiki)
-apps/web/src/stores/streams.ts     live answers: batching, snapshots, resume
-apps/web/src/stores/composer.ts    drafts, send errors, pending sends
-apps/web/src/mocks/persist.ts      mock save and restore
-docs/adr/016-…                     the decisions above
+codefarm-ai-frontend/src/features/layout/         AppLayout (drawer on phones), Sidebar, RuntimeStatus
+codefarm-ai-frontend/src/features/chat/           ChatPage, MessageList, AssistantMessage, Composer, notices
+codefarm-ai-frontend/src/features/chat/markdown/  splitBlocks, Markdown, CodeBlock (Shiki)
+codefarm-ai-frontend/src/stores/streams.ts        live answers: batching, snapshots, resume
+codefarm-ai-frontend/src/stores/composer.ts       drafts, send errors, pending sends
+codefarm-ai-frontend/src/mocks/persist.ts         mock save and restore
+docs/adr/016-…                                    the decisions above
 ```
 
 ---
