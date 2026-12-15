@@ -26,8 +26,8 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 
 | | Milestone | Outcome | Notes |
 |---|---|---|---|
-| ⬜ | 0 Foundation | Compose, Spring Boot skeleton, contract tests, health | Next. Needs Docker running |
-| ⬜ | 1 Accounts and conversations | Login, persisted chats, stubbed reply | |
+| ✅ | 0 Foundation | Compose, Spring Boot skeleton, contract tests, health | [Doc](milestones/M0-foundation.md). 24 backend + 166 web + 140 e2e tests. ADRs 001–004, 020 |
+| ⬜ | 1 Accounts and conversations | Login, persisted chats, stubbed reply that streams | Next |
 | ⬜ | 2 Streaming assistant | Real Ollama answers, resumable SSE, stop | |
 | ⬜ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | |
 | ⬜ | 4 Branching and model controls | Edit/regenerate siblings, model picker, reasoning | |
@@ -40,9 +40,25 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 0 Foundation
+## Current milestone: 1 Accounts and conversations
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>0 Foundation checklist (done)</summary>
+
+- [x] Compose with Postgres and pgvector; data survives `down` and `up`; a container can reach Ollama
+- [x] Spring Boot 4.1 on Java 25, virtual threads, Flyway, Spring Data JDBC
+- [x] One package per feature with standard Spring layers, enforced by tests that were shown to fail
+- [x] Contract tests: endpoints, error codes and responses against `openapi.yaml`
+- [x] `GET /health` with database and Ollama status; request ids in logs and responses
+- [x] Switch features from mock to real one at a time (`VITE_API_REAL`, `pnpm dev:hybrid`)
+- [x] `MODEL_BUSY` in the contract, the mock and the tests
+- [x] Plan updated: data model, API table, streaming moved into Milestone 1
+- [x] Model benchmark: `qwen2.5:7b` becomes the default
+- [x] ADRs 001–004 and 020; milestone doc `milestones/M0-foundation.md`
+
+</details>
 
 <details>
 <summary>F4 checklist (done)</summary>
@@ -141,3 +157,5 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-15 | Pulled chat attachments forward from Milestone 7 (UI and contract only). Documents is now a defined library that every chat can use. Image input stays a later extension |
 | 2026-12-15 | F4 done, and with it Phase B. Settings, memories and assistants are in the contract (ADR 019). Usage and account data UI came forward from Milestone 12 because the Settings mockup shows them |
 | 2026-12-15 | Repeated e2e runs found that the Mock interview starter skipped the coach if clicked before the assistants had loaded |
+| 2026-12-15 | Milestone 0 done. Spring Boot serves `/health`, and the web app can use it while the rest stays mocked (ADR 020). Streaming of the stubbed reply moved from Milestone 2 to 1, because the finished UI needs it |
+| 2026-12-15 | Benchmark: `qwen2.5:7b` replaces `llama3.1:8b` as the planned default. `llama3.1:8b` calls a tool even for "Thanks"; `deepseek-r1` doesn't use tools at all |

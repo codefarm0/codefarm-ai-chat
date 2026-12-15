@@ -294,4 +294,6 @@ export const scenarios: Record<ScenarioId, Scenario> = {
   length,
   // Rejected at send time with 413; never reaches the engine.
   context_too_large: normal,
+  // Rejected at send time with 503.
+  model_busy: normal,
 }

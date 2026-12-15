@@ -316,6 +316,16 @@ describe('send rules', () => {
     expect((res.body as unknown as { code: string; detail: string }).detail).toMatch(/18K tokens/)
   })
 
+  it('refuses a send with 503 when the model queue is full, and saves nothing', async () => {
+    setMockSettings({ scenario: 'model_busy' })
+    const id = await newConversation()
+    const res = await send(id)
+    expect(res.status).toBe(503)
+    assertSchema('ProblemDetails', res.body)
+    expect((res.body as unknown as { code: string }).code).toBe('MODEL_BUSY')
+    expect((await json<{ messages: unknown[] }>(`/conversations/${id}/messages`)).body.messages).toEqual([])
+  })
+
   it('Ollama down fails the generation with a retryable MODEL_UNAVAILABLE', async () => {
     setMockSettings({ ollamaDown: true })
     const health = await json('/health')

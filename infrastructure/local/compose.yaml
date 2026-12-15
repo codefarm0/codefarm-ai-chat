@@ -1,0 +1,31 @@
+# Infrastructure for local development. Ports are bound to this machine only.
+# Start it with `pnpm infra:up`, which reads the .env file in the repository root.
+name: codefarm-ai
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg18
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5433}:5432"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-codefarm_ai}
+      POSTGRES_USER: ${POSTGRES_USER:?Copy .env.example to .env first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first}
+    volumes:
+      # Postgres 18 images keep data in a versioned folder under this path.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Not started by default. `pnpm infra:check-ollama` shows that a container can reach the
+  # Ollama that runs natively on this machine.
+  ollama-check:
+    image: busybox:1.37
+    profiles: [check]
+    command: ["wget", "-q", "-T", "5", "-O", "-", "http://host.docker.internal:11434/api/version"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+volumes:
+  postgres-data:

@@ -1,5 +1,6 @@
 import { setupWorker } from 'msw/browser'
 import { createMockBackend, type MockBackend } from './handlers'
+import { parseRealFeatures, passthroughHandlers } from './realFeatures'
 import { clearSnapshot, loadSnapshot, saveSnapshot, snapshot } from './persist'
 
 declare global {
@@ -13,8 +14,9 @@ const SAVE_INTERVAL_MS = 500
 let saving = true
 
 export async function startMockApi() {
-  const backend = createMockBackend({ restore: loadSnapshot() })
-  const worker = setupWorker(...backend.handlers)
+  const real = parseRealFeatures(import.meta.env.VITE_API_REAL)
+  const backend = createMockBackend({ restore: loadSnapshot(), realAuth: real.includes('auth') })
+  const worker = setupWorker(...passthroughHandlers(real), ...backend.handlers)
   await worker.start({
     quiet: true,
     serviceWorker: { url: '/mockServiceWorker.js' },
@@ -35,7 +37,7 @@ export async function startMockApi() {
   window.addEventListener('pagehide', save)
 
   window.__mock = backend
-  console.info('[mock] MSW mock API running. Set VITE_API_MOCK=false to use the real backend.')
+  console.info(`[mock] MSW mock API running. Served by Spring Boot: ${real.join(', ') || 'nothing'}.`)
 }
 
 /** Forgets the saved mock data and reloads with the seed data. */

@@ -18,6 +18,7 @@ export const SCENARIOS = {
   truncated: 'Prompt cut by Ollama (Under the hood)',
   length: 'Hits the output limit',
   context_too_large: 'Message too large (413)',
+  model_busy: 'Too many answers waiting (503)',
 } as const
 
 export type ScenarioId = keyof typeof SCENARIOS

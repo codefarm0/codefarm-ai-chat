@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: codefarm-ai
+  config:
+    # The repository's .env, whether started from the root (IDE) or from apps/api (Gradle).
+    import: "optional:file:.env[.properties],optional:file:../../.env[.properties]"
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:5433}/${POSTGRES_DB:codefarm_ai}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+    hikari:
+      # Fail fast when Postgres is down, instead of holding the request for 30 seconds.
+      connection-timeout: 3000
+
+server:
+  # This machine only.
+  address: 127.0.0.1
+  port: ${API_PORT:8090}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: always
+
+codefarm:
+  ollama:
+    base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+
+logging:
+  pattern:
+    correlation: "[%X{requestId:-}] "
+
+---
+# SPRING_PROFILES_ACTIVE=json: one JSON object per log line.
+spring:
+  config:
+    activate:
+      on-profile: json
+logging:
+  structured:
+    format:
+      console: ecs

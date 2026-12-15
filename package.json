@@ -11,6 +11,13 @@
     "test": "pnpm --filter web test",
     "e2e": "pnpm --filter web e2e",
     "gen:api": "pnpm --filter web gen:api",
-    "check": "pnpm --filter web check"
+    "check": "pnpm --filter web check",
+    "dev:hybrid": "VITE_API_REAL=system pnpm --filter web dev",
+    "infra:up": "docker compose --env-file .env -f infrastructure/local/compose.yaml up -d --wait",
+    "infra:down": "docker compose --env-file .env -f infrastructure/local/compose.yaml down",
+    "infra:check-ollama": "docker compose --env-file .env -f infrastructure/local/compose.yaml run --rm ollama-check",
+    "api:dev": "cd apps/api && ./gradlew bootRun",
+    "api:test": "cd apps/api && ./gradlew test",
+    "benchmark": "node evals/benchmark.mjs"
   }
 }

@@ -7,6 +7,7 @@ import { FlaskConical, X } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
 import { queryKeys } from '@/api/queries'
 import { cn } from '@/lib/utils'
+import { parseRealFeatures } from './realFeatures'
 import { getMockSettings, SCENARIOS, setMockSettings, subscribeMockSettings, type ScenarioId } from './settings'
 
 const SPEEDS = [
@@ -14,6 +15,8 @@ const SPEEDS = [
   { value: 1, label: 'Realistic' },
   { value: 3, label: 'Slow (÷3)' },
 ]
+
+const REAL = parseRealFeatures(import.meta.env.VITE_API_REAL)
 
 export function DevToolbar() {
   const settings = useSyncExternalStore(subscribeMockSettings, getMockSettings)
@@ -79,6 +82,7 @@ export function DevToolbar() {
               type="checkbox"
               className="size-4 accent-[var(--primary)]"
               checked={settings.ollamaDown}
+              disabled={REAL.includes('system')}
               onChange={(e) => {
                 setMockSettings({ ollamaDown: e.target.checked })
                 void queryClient.invalidateQueries({ queryKey: queryKeys.health })
@@ -86,6 +90,8 @@ export function DevToolbar() {
             />
             Ollama not running
           </label>
+
+          {REAL.length > 0 && <p className="text-xs text-muted-foreground">Served by Spring Boot: {REAL.join(', ')}</p>}
 
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">Data is saved in this browser.</p>

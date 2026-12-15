@@ -9,30 +9,46 @@ A local, ChatGPT-style assistant built for learning: React frontend, Spring Boot
 
 ## Status
 
-Phase B, frontend first. The web app runs entirely against an in-browser mock API (MSW) built from the contract. The backend arrives in Phase C and replaces the mock feature by feature.
+Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves the health status; see the [tracker](docs/MILESTONES.md).
 
 ## Prerequisites
 
 - Node 22+ and pnpm 10 (`corepack enable`)
-- From Milestone 0: Docker, JDK 25, and Ollama running natively
+- For the backend: Docker, JDK 25, and [Ollama](https://ollama.com) running natively
 
 ## Run
 
+**Web app only.** No Docker, Java or Ollama needed:
+
 ```bash
 pnpm install
-pnpm dev            # http://localhost:5173, mock API on
+pnpm dev            # http://localhost:5173, everything mocked
 ```
+
+**With the backend:**
+
+```bash
+cp .env.example .env     # once; change the password if you like
+ollama serve             # unless the Ollama app is already running
+pnpm infra:up            # Postgres with pgvector, on port 5433
+pnpm api:dev             # Spring Boot on http://localhost:8090, leave it running
+pnpm dev:hybrid          # in a second terminal: finished features real, the rest mocked
+```
+
+Check it with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops Postgres and keeps its data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
 
 Open the mock toolbar (the flask button, bottom right on desktop, top right on phones) to choose what the next answer does: reasoning, tools, approval, dropped connection, server restart, Ollama down, and more.
 
-To use the real backend instead (Phase C): `VITE_API_MOCK=false pnpm dev`. Requests then go through the Vite proxy to Spring Boot on port 8080.
+To choose the real features yourself: `VITE_API_REAL=system pnpm dev`. `VITE_API_MOCK=false` turns the mock off completely.
 
 ## Test
 
 ```bash
 pnpm check          # regenerate API types, typecheck, unit + contract tests
 pnpm e2e            # Playwright, desktop and phone sizes (first run: pnpm --filter web exec playwright install chromium)
-pnpm build     # production build  
+pnpm build          # production build
+pnpm api:test       # backend tests; needs Docker, starts its own Postgres
+pnpm benchmark      # compares the installed chat models, takes 10 minutes or more
 ```
 
 ## Change the API
@@ -40,6 +56,7 @@ pnpm build     # production build
 1. Edit `docs/api/openapi.yaml`.
 2. `pnpm gen:api` regenerates `apps/web/src/api/schema.gen.ts`.
 3. Update the mock in `apps/web/src/mocks/` until `pnpm check` passes.
+4. Implement it in `apps/api`, with a contract test for each response.
 
 Never hand-write API types.
 
@@ -51,6 +68,9 @@ apps/web/            Vite + React + TypeScript
   src/mocks/         MSW handlers, mock db (saved to localStorage), generation simulator, dev toolbar
   src/features/      UI by feature
   e2e/               Playwright tests
+apps/api/            Spring Boot (Java 25): one package per feature, then controller/service/repository
+infrastructure/      Docker Compose for local development
+evals/               model benchmark: scenarios and reports
 docs/
   architecture/      the plan
   api/               openapi.yaml

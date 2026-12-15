@@ -32,7 +32,8 @@ The product is built for learning. Every milestone must therefore be small enoug
 | Frontend | React + TypeScript + Vite |
 | Backend | Java 25 (LTS), Spring Boot 4.1.x, Gradle, modular monolith |
 | Execution model | Spring MVC with virtual threads. Reactor stays inside the Ollama adapter |
-| Persistence | PostgreSQL with Flyway migrations |
+| Persistence | PostgreSQL with Flyway migrations and Spring Data JDBC (ADR 004) |
+| Code structure | One package per feature, with the usual Spring layers inside it: controller, service, repository |
 | Vector and keyword search | pgvector plus PostgreSQL full-text search (hybrid) |
 | Background work | Postgres-backed job queue. No Redis |
 | File storage | `ObjectStorage` interface over the S3 API, backed by SeaweedFS in Docker |
@@ -95,7 +96,7 @@ The product takes ChatGPT's feature set as a guide, with its own visual identity
  |  React app (Vite, :5173)               |       |  seaweedfs S3 API          |
  |     |  REST + SSE                      |       |  (from Milestone 6)        |
  |     v                                  |       |                            |
- |  Spring Boot API (:8080)  -------------+-----> |  searxng                   |
+ |  Spring Boot API (:8090)  -------------+-----> |  searxng                   |
  |     |                                  |       |  (from Milestone 9)        |
  |     |  native Ollama API               |       |                            |
  |     v                                  |       |  grafana otel-lgtm         |
@@ -129,12 +130,13 @@ Docker Desktop on macOS cannot give containers access to the Apple GPU, which is
 | Item | Value |
 |---|---|
 | Machine | Apple M4 Pro, 12 cores, 24 GB unified memory, macOS 15.7 |
-| Free disk | About 156 GB |
+| Free disk | About 86 GB (2026-12-15) |
+| Ports | Postgres 5433 and the API 8090, because 5432 and 8080 are used by other projects |
 | Java | 25 installed. The shell default is 26, so the Gradle toolchain pins 25 |
 | Gradle | 9.7.1 |
 | Node | 22 |
 | Docker | Compose v2.38 (Docker Desktop must be started before use) |
-| Ollama | 0.32.15, native, listening on `127.0.0.1:11434` |
+| Ollama | 0.40.16 (0.32.15 when the plan was written), native, listening on `127.0.0.1:11434` |
 
 ### Verified behaviour (measured or checked 2026-11-11)
 
@@ -143,11 +145,11 @@ These facts drive design decisions below. Re-check them when upgrading Ollama or
 | Finding | How it was checked | Design consequence |
 |---|---|---|
 | Ollama's default context here is 4096 tokens | `/api/ps` | Always set `num_ctx` explicitly |
-| A prompt that overflows `num_ctx` is cut with no error, to about half the window (4096 gave 2050 tokens, 32768 gave 16386) | Sent an oversized prompt | The context builder must never exceed the budget. Compare `prompt_eval_count` with the estimate |
+| A prompt that overflows `num_ctx` is cut with no error, to about half the window (4096 gave 2050 tokens, 32768 gave 16386). Still true in 0.40.16 | Sent an oversized prompt | The context builder must never exceed the budget. Compare `prompt_eval_count` with the estimate |
 | The OpenAI-compatible `/v1` endpoint ignored `options.num_ctx` | Sent the same oversized prompt | The adapter uses the native Ollama API |
 | A different `num_ctx` changes the loaded model instance | `/api/ps` between calls | One fixed `num_ctx` per model, in the catalog |
 | `llama3.1:8b` memory: 4.9 GiB at 4K, 5.4 at 8K, 6.4 at 16K, 8.5 at 32K | `/api/ps` | Start at 16K context |
-| `llama3.1:8b` generates about 23 tokens per second | Measured at 8K and 16K | Background work must not block interactive chat |
+| `llama3.1:8b` generates about 23 tokens per second (19 with other programs running) | Measured at 8K and 16K | Background work must not block interactive chat |
 | Thinking arrives in `message.thinking`, separate from `message.content` | `deepseek-r1` stream | Reasoning needs its own stream event and storage part |
 | Spring AI's Ollama `num-ctx` default is 2048 | Spring AI docs | Set it from the model catalog |
 | `ChatModel.stream()` returns tool requests and does not execute them. `ChatClient` auto-executes through an advisor | Spring AI 2.x docs | Use `ChatModel` and own the loop |
@@ -160,9 +162,10 @@ These facts drive design decisions below. Re-check them when upgrading Ollama or
 
 | Model | Capabilities | Role for now |
 |---|---|---|
-| `llama3.1:8b` | completion, tools | Default chat model until the Milestone 0 benchmark picks one |
-| `deepseek-r1:latest` | completion, tools, thinking | Reasoning and thinking UI |
-| `mistral:latest` | completion, tools | Benchmark comparison |
+| `qwen2.5:7b` | completion, tools | **Default chat model.** Best tool calling in the [Milestone 0 benchmark](../../evals/reports/chat-models-2026-12-15.md) (15 of 15) |
+| `llama3.1:8b` | completion, tools | Alternative. Calls tools when none is needed |
+| `deepseek-r1:latest` | completion, thinking | Reasoning and thinking UI. The catalog must not list `tools` for it: it failed every check that needed one |
+| `mistral:latest` | completion, tools | Alternative |
 | `qwen:latest` | completion only | Dated, likely to be removed |
 | `qwen2.5-coder:1.5b-base` | completion, insert | Code autocomplete only, not chat |
 | `nomic-embed-text:latest` | embeddings, 768 dimensions, 2048-token input | Default embedding model |
@@ -183,7 +186,7 @@ Selection is benchmark-driven. Before adopting a newer model, check its license,
 | Markdown and code | `react-markdown`, `remark-gfm`, Shiki |
 | Backend | Spring Boot 4.1.x on Java 25, virtual threads enabled |
 | Security | Spring Security, Spring Session JDBC |
-| Persistence | Spring Data JDBC or JPA (recorded in ADR-004), Flyway |
+| Persistence | Spring Data JDBC, plus `JdbcClient` for tree, search and queue queries. Flyway |
 | AI integration | Spring AI 2.0.x (`spring-ai` Ollama `ChatModel` and embeddings) |
 | Database | `pgvector/pgvector:0.8.7-pg18` |
 | Object storage | SeaweedFS S3 API, used through the AWS SDK |
@@ -196,22 +199,41 @@ Selection is benchmark-driven. Before adopting a newer model, check its license,
 
 ## 6. Backend design
 
-Package by feature. Each module exposes an application interface, and other modules may not reach into its `domain` or `infrastructure` packages. Enforce this with an ArchUnit or Spring Modulith test from Milestone 0.
+Package by feature, with the standard Spring Boot layers inside each feature:
 
 ```text
 in.codefarm.ai
-├── identity/        users, sessions, CurrentUser
-├── conversation/    conversations, message tree, search, export
-├── assistant/       AssistantOrchestrator, GenerationRunner, event buffer
-├── context/         ContextBuilder, TokenBudgetManager, summaries
-├── llm/             LLMGateway, ModelCatalog, InferenceScheduler, ollama/
-├── projects/        projects and their settings
-├── rag/             ingestion, chunking, embeddings, hybrid retrieval
-├── memory/          lifecycle, retrieval, controls
-├── tools/           registry, policy, executor, approvals, mcp/
-├── assistants/      built-in and user-defined assistants
-└── platform/        jobs, storage, usage, audit, observability
+├── CodefarmAiApplication
+├── common/                  ErrorCode, ApiException, web/ (error handler, request ids)
+├── conversation/            one feature = one module
+│   ├── Conversations        interface other modules may call
+│   ├── controller/          HTTP only: validate, call a service, return a DTO
+│   ├── dto/                 request and response records, matching openapi.yaml
+│   ├── service/             business rules, transactions, ownership checks
+│   ├── repository/          Spring Data JDBC repositories and JdbcClient queries
+│   └── entity/              records mapped to tables
+└── ...
 ```
+
+| Module | Holds |
+|---|---|
+| `identity` | Users, sessions, `CurrentUser` |
+| `conversation` | Conversations, message tree, search, export |
+| `assistant` | `AssistantOrchestrator`, `GenerationRunner`, event buffer |
+| `context` | `ContextBuilder`, `TokenBudgetManager`, summaries |
+| `llm` | `LLMGateway`, `ModelCatalog`, `InferenceScheduler`, `ollama/` |
+| `projects`, `rag` | Projects; ingestion, chunking, embeddings, hybrid retrieval |
+| `memory`, `tools`, `assistants` | Memories; registry, policy, approvals, `mcp/`; built-in and custom assistants |
+| `health` | Status of the database and the model runtime |
+| `platform` | Jobs, storage, usage, audit, observability |
+
+Rules, checked by tests from Milestone 0 (`ArchitectureTest`):
+
+- A module may use only the types in another module's **top package**. Everything in its sub-packages is private to it (Spring Modulith).
+- No cycles between modules.
+- Controllers never touch repositories or entities. Services and repositories know nothing about HTTP.
+
+A layer is added when a feature needs it. A feature without tables has no `repository`.
 
 ### Key contracts
 
@@ -313,6 +335,7 @@ generations  id, user_id, conversation_id, assistant_message_id, model_id, statu
              finish_reason, error_code, error_detail,
              prompt_tokens, completion_tokens, estimated_prompt_tokens,
              prompt_version, context_manifest (jsonb), options (jsonb),
+             assistant_id?, truncation (none | suspected)?,
              queued_at, started_at, first_token_at, completed_at
 ```
 
@@ -356,8 +379,9 @@ jobs  id, type, payload (jsonb), status, priority, dedupe_key?, run_after,
 ```text
 projects   id, user_id, name, instructions, created_at, updated_at
 
-documents  id, user_id, project_id?, file_name, mime_type, size_bytes,
-           storage_key, checksum, status, error, created_at, updated_at
+documents  id, user_id, scope (chat | project | library), project_id?,
+           conversation_id?, file_name, mime_type, size_bytes, storage_key,
+           checksum, status, stage, error_code, created_at, updated_at
 
 document_chunks  id, user_id, document_id, chunk_index, content, search_vector,
                  page?, heading?, metadata (jsonb), created_at
@@ -366,6 +390,8 @@ chunk_embeddings_768  chunk_id, embedding_model_id, embedding vector(768),
                       created_at, PRIMARY KEY (chunk_id, embedding_model_id)
 ```
 
+`scope` decides which chats may use a file (ADR 018). A `chat` file has no `conversation_id` until the message it was attached to is accepted. Files never sent are deleted after 24 hours.
+
 Originals are durable. Chunks and embeddings can always be rebuilt. An embedding model with a different dimension gets its own table through a migration, and the new index is built before switching over. `user_id` is copied onto chunks so retrieval can filter without a join.
 
 ### Memory
@@ -373,11 +399,11 @@ Originals are durable. Chunks and embeddings can always be rebuilt. An embedding
 ```text
 memories  id, user_id, content, category, origin (explicit | extracted),
           source_message_id?, status (candidate | active | disabled),
-          confidence, embedding vector(768), embedding_model_id,
+          source_conversation_id?, confidence, embedding vector(768), embedding_model_id,
           expires_at?, created_at, updated_at
 ```
 
-Deleting a memory deletes the row, including its embedding.
+Deleting a memory deletes the row, including its embedding. Deleting a conversation clears `source_message_id` and `source_conversation_id`, and keeps the memory (ADR 019).
 
 ### Tools and audit
 
@@ -623,11 +649,16 @@ The browser talks only to the Spring Boot API. All endpoints are under `/api/v1`
 | POST | `/messages/{id}/regenerate` | New assistant sibling (202) | 4 |
 | POST | `/messages/{id}/edit` | New user sibling and generation (202) | 4 |
 | PUT | `/messages/{id}/feedback` | Thumbs up or down | 4 |
-| GET | `/generations/{id}` | Status and metadata | 2 |
-| GET | `/generations/{id}/events` | SSE stream, resumable | 2 |
+| GET | `/generations/{id}` | Status and metadata | 1 |
+| GET | `/generations/{id}/events` | SSE stream, resumable | 1 |
 | POST | `/generations/{id}/cancel` | Stop generating | 2 |
-| GET | `/models` | Available models | 2 |
-| GET, PUT | `/settings` | Custom instructions and defaults | 4 |
+| GET | `/models` | Available models | 1, from Ollama in 2 |
+| PATCH | `/auth/me` | Change the display name | 4 |
+| GET, PATCH | `/settings` | Custom instructions, default model, memory switch | 4 |
+| GET | `/health` | Database and Ollama status | 0 |
+| GET | `/usage` | Answers and tokens per model | 12 |
+| GET | `/account/export` | Everything stored for the user, as JSON | 12 |
+| DELETE | `/account` | Delete the account and its data | 12 |
 | CRUD | `/projects` | Projects | 7 |
 | POST, GET | `/documents` | Upload and list | 6 |
 | GET, DELETE | `/documents/{id}` | Status, delete | 6 |
@@ -638,7 +669,9 @@ The browser talks only to the Spring Boot API. All endpoints are under `/api/v1`
 | CRUD | `/memories` | Inspect, add, correct, disable, delete | 10 |
 | CRUD | `/assistants` | Built-in and custom assistants | 11 |
 
-Errors use RFC 9457 problem details with a stable `code`, such as `MODEL_BUSY` or `CONTEXT_TOO_LARGE`.
+`openapi.yaml` is the source of truth. This table only says which milestone implements what.
+
+Errors use RFC 9457 problem details with a stable `code`, such as `MODEL_BUSY` (503, the queue is full and nothing was saved) or `CONTEXT_TOO_LARGE` (413).
 
 ### Streaming contract
 
@@ -932,7 +965,7 @@ In Phase C, each milestone's UI work already exists. Its frontend scope becomes:
 - Add Docker Compose with Postgres and pgvector.
 - Create the Spring Boot app with the Java 25 toolchain, Flyway, virtual threads and module-boundary tests.
 - Add contract tests that check the API against `openapi.yaml`.
-- Point the web app's `/api` proxy at Spring Boot.
+- Point the web app's `/api` proxy at Spring Boot, with a switch to move one feature at a time off the mock (ADR 020).
 - Add health endpoints for the database and Ollama.
 - Run a first model benchmark and record the result.
 - Write the first ADRs.
@@ -950,20 +983,23 @@ In Phase C, each milestone's UI work already exists. Its frontend scope becomes:
 
 ### Milestone 1: Accounts and conversations
 
-**Outcome:** a user logs in, creates a conversation, sends messages, and gets a stubbed reply that persists.
+**Outcome:** a user logs in, creates a conversation, sends messages, and sees a stubbed reply stream in and persist.
 
 **Scope**
 - Register, login, logout, sessions and CSRF.
 - `CurrentUser` and ownership checks.
 - Conversation and message-tree schema.
 - `POST` message with `clientMessageId`, and a `FakeLLMGateway` reply.
-- React login, conversation list and basic chat view.
+- Streaming for the stubbed reply: generation rows, the numbered event buffer, and the SSE endpoint with `lastEventId` replay. The finished web app follows every answer over SSE, so it can't work without this.
+- `GET /models` from a seeded catalog.
+- Switch the web app's `auth` and `chat` features to the real API (`VITE_API_REAL`).
 
 **Acceptance**
 - History survives refresh and application restart.
 - A second user cannot read or write the first user's data.
 - A double submit creates one message.
 - The active thread is loaded through the tree.
+- The stubbed reply streams word by word, and a refresh mid-reply resumes it.
 
 **Learning focus:** Spring Security, tree queries, integration tests.
 
@@ -974,8 +1010,8 @@ In Phase C, each milestone's UI work already exists. Its frontend scope becomes:
 **Outcome:** real answers from a local model stream into the UI, can be stopped, and survive a page refresh.
 
 **Scope**
-- `LLMGateway`, Ollama adapter, model catalog.
-- Generation lifecycle, event buffer, SSE, cancel, startup recovery.
+- `LLMGateway`, Ollama adapter, model catalog checked against what Ollama has installed.
+- Generation lifecycle on top of Milestone 1's buffer and SSE: cancel, timings, startup recovery.
 - Inference scheduler with one interactive permit.
 - Streaming store, Markdown and code rendering with the safety rules.
 - Error handling for an unavailable model or missing model.
@@ -1245,7 +1281,7 @@ Starting point for Compose. Later services are added by the milestone that needs
 services:
   postgres:
     image: pgvector/pgvector:0.8.7-pg18
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5433}:5432"]
     environment:
       POSTGRES_DB: codefarm_ai
       POSTGRES_USER: ${POSTGRES_USER}
@@ -1270,7 +1306,7 @@ volumes:
 | 001 | Local-only learning scope, Docker for infrastructure, native Ollama |
 | 002 | Modular monolith with enforced module boundaries |
 | 003 | Spring MVC and virtual threads rather than WebFlux |
-| 004 | PostgreSQL, and the choice between Spring Data JDBC and JPA |
+| 004 | PostgreSQL with Spring Data JDBC, rather than JPA |
 | 005 | Hybrid retrieval with pgvector and PostgreSQL full-text search |
 | 006 | `LLMGateway` boundary and native Ollama API |
 | 007 | Spring AI `ChatModel` and an orchestrator-owned tool loop |
@@ -1282,6 +1318,8 @@ volumes:
 | 013 | Fixed `num_ctx` per model and 16K default |
 | 014 | Frontend first against a contract-driven MSW mock |
 | 015 | Client-managed SSE reconnection with a `lastEventId` query parameter |
+| 016–019 | Contract and UI decisions made during Phase B |
+| 020 | Replacing the mock one feature at a time |
 
 Each ADR records the context, options considered, decision, consequences, and what would justify revisiting it.
 
@@ -1315,9 +1353,6 @@ Do not ask an agent to generate the whole platform in one pass. Keep `AGENTS.md`
 
 ### Open items
 
-- Which chat model becomes the default is decided by the Milestone 0 benchmark.
-- Spring Data JDBC or JPA is decided in ADR-004.
-- The container-to-Ollama path needs confirming in Milestone 0, because Docker was not running when this document was finalised.
 - SeaweedFS details are confirmed in Milestone 6. The storage interface keeps the choice replaceable.
 - An earlier shared ChatGPT conversation (https://chatgpt.com/share/6af360f0-b630-83e8-ae15-379bb9c4fc66) was never merged into this plan, because its contents were not accessible. Any unique decisions in it are not reflected here.
 

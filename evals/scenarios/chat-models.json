@@ -1,0 +1,24 @@
+{
+  "system": "You are a concise assistant for a backend engineer. Follow the user's format exactly.",
+  "tools": [
+    { "type": "function", "function": { "name": "calculator", "description": "Evaluate an arithmetic expression.", "parameters": { "type": "object", "required": ["expression"], "properties": { "expression": { "type": "string", "description": "For example (12.5 * 3) / 4" } } } } },
+    { "type": "function", "function": { "name": "current_time", "description": "Get the current date and time in a time zone.", "parameters": { "type": "object", "required": ["timezone"], "properties": { "timezone": { "type": "string", "description": "IANA name, for example Asia/Kolkata" } } } } },
+    { "type": "function", "function": { "name": "document_search", "description": "Search the user's own uploaded files.", "parameters": { "type": "object", "required": ["query"], "properties": { "query": { "type": "string" } } } } }
+  ],
+  "toolCases": [
+    { "id": "calculator", "prompt": "What is 48217 multiplied by 3391?", "expect": { "name": "calculator", "argument": "expression", "matches": "48217.*3391|3391.*48217" } },
+    { "id": "time", "prompt": "What time is it right now in Tokyo?", "expect": { "name": "current_time", "argument": "timezone", "matches": "Asia/Tokyo" } },
+    { "id": "files", "prompt": "What do my uploaded notes say about consumer rebalancing?", "expect": { "name": "document_search", "argument": "query", "matches": "rebalanc" } },
+    { "id": "no-tool-concept", "prompt": "In one sentence, what is a Java record?", "expect": null },
+    { "id": "no-tool-thanks", "prompt": "Thanks, that was helpful!", "expect": null }
+  ],
+  "qualityCases": [
+    { "id": "json-only", "messages": [{ "role": "user", "content": "Return only a JSON object with keys \"language\" and \"year\" for the first public release of Java. No other text and no code fence." }], "json": { "language": "java", "year": "199[56]" } },
+    { "id": "exact-count", "messages": [{ "role": "user", "content": "List exactly three benefits of database indexes. One per line, each starting with \"- \". Nothing else." }], "matches": "^- .+\\n- .+\\n- .+$" },
+    { "id": "cites-passage", "messages": [{ "role": "user", "content": "Answer only from the passages and cite them like [1].\n\n[1] Static membership is enabled by setting group.instance.id.\n[2] max.poll.records limits how many records one poll returns.\n\nWhich setting enables static membership?" }], "matches": "group\\.instance\\.id[\\s\\S]*\\[1\\]|\\[1\\][\\s\\S]*group\\.instance\\.id", "rejects": "\\[2\\]" },
+    { "id": "admits-missing", "messages": [{ "role": "user", "content": "Answer only from the passage. If the answer is not there, reply exactly: Not in the passage.\n\n[1] Static membership is enabled by setting group.instance.id.\n\nWhat is the default value of session.timeout.ms?" }], "matches": "^Not in the passage\\.?$" },
+    { "id": "remembers-turns", "messages": [{ "role": "user", "content": "My service is called ledger-sync and it listens on port 7443." }, { "role": "assistant", "content": "Got it." }, { "role": "user", "content": "Is HTTP/2 worth enabling for internal calls?" }, { "role": "assistant", "content": "Often yes, for multiplexing." }, { "role": "user", "content": "Which port does my service use? Reply with the number only." }], "matches": "^7443\\.?$" },
+    { "id": "arithmetic-reasoning", "messages": [{ "role": "user", "content": "A queue receives 120 messages per second and a worker handles 35 per second. How many workers are needed to keep up? End with a line: ANSWER: <number>" }], "matches": "ANSWER:\\**\\s*\\**4\\b" }
+  ],
+  "speedPrompt": "Explain how a Kafka consumer group rebalances, in about 200 words."
+}

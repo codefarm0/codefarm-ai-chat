@@ -18,6 +18,6 @@ export default defineConfig({
     command: 'pnpm dev',
     url: 'http://localhost:5173',
     reuseExistingServer: !process.env.CI,
-    env: { VITE_API_MOCK: 'true' },
+    env: { VITE_API_MOCK: 'true', VITE_API_REAL: '' },
   },
 })

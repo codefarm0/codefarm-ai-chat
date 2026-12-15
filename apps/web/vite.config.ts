@@ -14,8 +14,8 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    // Used when the mock is off. Spring Boot runs on 8080 from Milestone 0.
-    proxy: { '/api': { target: 'http://localhost:8080' } },
+    // For every request the mock doesn't answer. Override with API_URL if 8090 is taken.
+    proxy: { '/api': { target: process.env.API_URL ?? 'http://localhost:8090' } },
   },
   test: {
     environment: 'jsdom',

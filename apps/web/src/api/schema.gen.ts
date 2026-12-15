@@ -667,7 +667,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "GENERATION_ACTIVE" | "GENERATION_ENDED" | "CONTEXT_TOO_LARGE" | "MODEL_UNAVAILABLE" | "MODEL_NOT_FOUND" | "INTERRUPTED" | "TOOL_LIMIT_REACHED" | "FILE_TOO_LARGE" | "UNSUPPORTED_FILE_TYPE" | "ATTACHMENT_NOT_READY" | "INTERNAL";
+        ErrorCode: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "GENERATION_ACTIVE" | "GENERATION_ENDED" | "CONTEXT_TOO_LARGE" | "MODEL_UNAVAILABLE" | "MODEL_BUSY" | "MODEL_NOT_FOUND" | "INTERRUPTED" | "TOOL_LIMIT_REACHED" | "FILE_TOO_LARGE" | "UNSUPPORTED_FILE_TYPE" | "ATTACHMENT_NOT_READY" | "INTERNAL";
         ProblemDetails: {
             /** @description URI identifying the problem type */
             type: string;
@@ -2267,6 +2267,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Too many answers are already waiting for the model (`MODEL_BUSY`). Nothing was saved. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     regenerateMessage: {
@@ -2305,6 +2314,15 @@ export interface operations {
             404: components["responses"]["Problem"];
             /** @description A generation is already active in this conversation (`GENERATION_ACTIVE`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many answers are already waiting for the model (`MODEL_BUSY`). Nothing was saved. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2359,6 +2377,15 @@ export interface operations {
             };
             /** @description The message does not fit the model's context window (`CONTEXT_TOO_LARGE`) */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many answers are already waiting for the model (`MODEL_BUSY`). Nothing was saved. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

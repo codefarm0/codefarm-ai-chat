@@ -145,6 +145,16 @@ test('a message that is too large is not sent and stays in the composer', async 
   await expect(page.getByTestId('user-message')).toHaveCount(1)
 })
 
+test('a busy model refuses the send, and the text stays', async ({ page }) => {
+  await mockSettings(page, { scenario: 'model_busy' })
+  await page.goto('/')
+  await openConversation(page, 'Spring AI tool-calling loop')
+  await sendFromComposer(page, 'One more question')
+
+  await expect(page.getByTestId('send-error')).toContainText('The model is busy')
+  await expect(page.getByTestId('composer-input')).toHaveValue('One more question')
+})
+
 test('a tool that needs approval waits for the user, then the answer continues', async ({ page }) => {
   await mockSettings(page, { scenario: 'approval' })
   await page.goto('/')

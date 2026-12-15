@@ -76,6 +76,7 @@ const PROBLEM_TITLES: Partial<Record<ErrorCode, string>> = {
   GENERATION_ACTIVE: 'An answer is already being generated',
   GENERATION_ENDED: 'The generation has already ended',
   CONTEXT_TOO_LARGE: 'Message too large',
+  MODEL_BUSY: 'The model is busy',
   MODEL_NOT_FOUND: 'Unknown model',
   CONFLICT: 'Conflict',
   ATTACHMENT_NOT_READY: 'A file isn’t ready',
@@ -113,8 +114,10 @@ export interface MockBackend {
  * Creates a fresh backend, or restores a saved one (see persist.ts). Restoring resumes every
  * generation that was still running when the page went away.
  */
-export function createMockBackend(options: { restore?: MockSnapshot } = {}): MockBackend {
+export function createMockBackend(options: { restore?: MockSnapshot; realAuth?: boolean } = {}): MockBackend {
   const db = options.restore ? toDb(options.restore) : createDb()
+  // Spring Boot decides who is signed in, and the mock has no way to see its cookie.
+  if (options.realAuth) db.signedIn = true
   purgeExpiredTemporary(db)
   purgeUnsentAttachments(db)
   const engine = new SimulatorEngine(db, { delayScale: () => getMockSettings().delayScale })
@@ -180,6 +183,12 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
       if (!db.signedIn) return problem(401, 'UNAUTHENTICATED')
       return resolver(info)
     }) as R
+
+  /** 503 when the inference queue is full. Only the toolbar can cause it here. */
+  const busy = () =>
+    getMockSettings().scenario === 'model_busy'
+      ? problem(503, 'MODEL_BUSY', 'The model is busy with other answers, so nothing was sent. Try again in a moment.')
+      : null
 
   /** 413 when the text can't fit the model's context window (or the toolbar forces it). */
   function tooLarge(model: Model, text: string) {
@@ -678,8 +687,8 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         const model = db.models.find((m) => m.id === (body.modelId ?? c.defaultModelId))
         if (!model) return problem(400, 'MODEL_NOT_FOUND')
 
-        const large = tooLarge(model, body.text)
-        if (large) return large
+        const refused = tooLarge(model, body.text) ?? busy()
+        if (refused) return refused
 
         const files = checkAttachments(body.attachmentIds ?? [], c.id)
         if (!Array.isArray(files)) return files
@@ -723,6 +732,8 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         const body = (text ? JSON.parse(text) : {}) as RegenerateRequest
         const model = db.models.find((m) => m.id === (body.modelId ?? message.modelId ?? c.defaultModelId))
         if (!model) return problem(400, 'MODEL_NOT_FOUND')
+        const refused = busy()
+        if (refused) return refused
 
         return HttpResponse.json(startGeneration(c, message.parentMessageId, model), { status: 202 })
       }),
@@ -746,8 +757,8 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
 
         const model = db.models.find((m) => m.id === (body.modelId ?? c.defaultModelId))
         if (!model) return problem(400, 'MODEL_NOT_FOUND')
-        const large = tooLarge(model, body.text)
-        if (large) return large
+        const refused = tooLarge(model, body.text) ?? busy()
+        if (refused) return refused
 
         const edited = insertMessage(db, {
           conversationId: c.id,
