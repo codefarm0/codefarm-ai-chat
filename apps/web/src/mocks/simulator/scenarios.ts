@@ -6,8 +6,13 @@ import {
   APPROVAL_ANSWER_APPROVED,
   APPROVAL_ANSWER_EXPIRED,
   APPROVAL_ANSWER_REJECTED,
+  attachmentAnswer,
+  ATTACHMENT_SNIPPET,
+  DOCUMENT_CITATIONS,
+  DOCUMENTS_ANSWER,
   STREAM_ANSWER,
   STREAM_REASONING,
+  TOOL_FAILED_ANSWER,
   TOOLS_ANSWER,
 } from '../fixtures'
 import type { ScenarioId } from '../settings'
@@ -16,24 +21,23 @@ import type { Scenario, ScenarioContext } from './engine'
 const words = (text: string) => (text.match(/\S+/g) ?? []).length
 const approxTokens = (text: string) => Math.round(words(text) * 1.3)
 
-const PROMPT_TOKENS = 6104
-
 function started(ctx: ScenarioContext) {
   ctx.emit('generation_started', {
     generationId: ctx.generationId,
     modelId: ctx.modelId,
     contextWindow: ctx.contextWindow,
-    estimatedPromptTokens: PROMPT_TOKENS - 80,
+    estimatedPromptTokens: ctx.estimatedPromptTokens,
   })
 }
 
-function usage(ctx: ScenarioContext, text: string, startedAt: number, firstTokenMs = 620) {
+/** The real count is close to the estimate, unless Ollama cut the prompt. */
+function usage(ctx: ScenarioContext, text: string, startedAt: number, firstTokenMs = 620, promptTokens = Math.round(ctx.estimatedPromptTokens * 1.01)) {
   const completionTokens = approxTokens(text)
   const totalDurationMs = Math.max(Date.now() - startedAt, 1)
   ctx.emit('usage', {
-    promptTokens: PROMPT_TOKENS,
+    promptTokens,
     completionTokens,
-    estimatedPromptTokens: PROMPT_TOKENS - 80,
+    estimatedPromptTokens: ctx.estimatedPromptTokens,
     timeToFirstTokenMs: firstTokenMs,
     totalDurationMs,
     tokensPerSecond: Math.round((completionTokens / (totalDurationMs / 1000)) * 10) / 10,
@@ -48,7 +52,20 @@ async function answer(ctx: ScenarioContext, text: string, opts: { firstTokenMs?:
   usage(ctx, text, t0, opts.firstTokenMs)
 }
 
-const normal: Scenario = (ctx) => answer(ctx, STREAM_ANSWER)
+/** Cites each attached file. The mock can't read them, and the answer says so. */
+const attached: Scenario = async (ctx) => {
+  const t0 = Date.now()
+  started(ctx)
+  await ctx.sleep(600)
+  ctx.attachments.forEach((f, i) =>
+    ctx.emit('citation', { marker: i + 1, sourceType: 'document', sourceId: f.documentId, title: f.fileName, snippet: ATTACHMENT_SNIPPET }),
+  )
+  const text = attachmentAnswer(ctx.attachments.map((f) => f.fileName))
+  await ctx.streamText('content', text)
+  usage(ctx, text, t0)
+}
+
+const normal: Scenario = (ctx) => (ctx.attachments.length > 0 ? attached(ctx) : answer(ctx, STREAM_ANSWER))
 
 const reasoning: Scenario = async (ctx) => {
   const t0 = Date.now()
@@ -70,6 +87,46 @@ const queued: Scenario = async (ctx) => {
 
 const slowFirstToken: Scenario = (ctx) => answer(ctx, STREAM_ANSWER, { firstTokenMs: 5000 })
 
+const WEB_RESULTS = [
+  { title: 'Kafka documentation: consumer configs', url: 'https://kafka.apache.org/documentation/#consumerconfigs' },
+  { title: 'KIP-429: Kafka Consumer Incremental Rebalance Protocol', url: 'https://cwiki.apache.org/confluence/display/KAFKA/KIP-429' },
+  { title: 'Incremental cooperative rebalancing', url: 'https://www.confluent.io/blog/incremental-cooperative-rebalancing-in-kafka/' },
+]
+
+/** Passages come from the context builder, so there is no tool call: only citations. */
+const documents: Scenario = async (ctx) => {
+  const t0 = Date.now()
+  started(ctx)
+  await ctx.sleep(600)
+  for (const c of DOCUMENT_CITATIONS) ctx.emit('citation', c)
+  await ctx.streamText('content', DOCUMENTS_ANSWER)
+  usage(ctx, DOCUMENTS_ANSWER, t0, 600)
+}
+
+const toolFailed: Scenario = async (ctx) => {
+  const t0 = Date.now()
+  started(ctx)
+  await ctx.sleep(500)
+  const executionId = ctx.newId()
+  const name = 'read_page'
+  ctx.emit('tool_call_requested', { executionId, name, arguments: { url: 'http://192.168.1.20/wiki/kafka' } })
+  ctx.emit('tool_call_started', { executionId, name })
+  await ctx.sleep(500)
+  ctx.emit('tool_call_completed', { executionId, name, status: 'failed', durationMs: 12, summary: 'Private addresses are blocked' })
+  await ctx.sleep(300)
+  await ctx.streamText('content', TOOL_FAILED_ANSWER)
+  usage(ctx, TOOL_FAILED_ANSWER, t0, 500)
+}
+
+/** Ollama drops the start of a prompt that doesn't fit, and only the token count shows it. */
+const truncated: Scenario = async (ctx) => {
+  const t0 = Date.now()
+  started(ctx)
+  await ctx.sleep(600)
+  await ctx.streamText('content', STREAM_ANSWER)
+  usage(ctx, STREAM_ANSWER, t0, 600, ctx.contextWindow / 2)
+}
+
 const tools: Scenario = async (ctx) => {
   const t0 = Date.now()
   started(ctx)
@@ -79,7 +136,7 @@ const tools: Scenario = async (ctx) => {
   ctx.emit('tool_call_requested', { executionId: search, name: 'web_search', arguments: { query: 'kafka cooperative sticky assignor' } })
   ctx.emit('tool_call_started', { executionId: search, name: 'web_search' })
   await ctx.sleep(1200)
-  ctx.emit('tool_call_completed', { executionId: search, name: 'web_search', status: 'succeeded', durationMs: 1180, summary: '5 results' })
+  ctx.emit('tool_call_completed', { executionId: search, name: 'web_search', status: 'succeeded', durationMs: 1180, summary: '3 results', results: WEB_RESULTS })
 
   const read = ctx.newId()
   ctx.emit('tool_call_requested', { executionId: read, name: 'read_page', arguments: { url: 'https://kafka.apache.org/documentation/#consumerconfigs' } })
@@ -109,7 +166,7 @@ const tools: Scenario = async (ctx) => {
 }
 
 /** Approval wait. Exported with a configurable timeout so tests can exercise expiry. */
-export function approvalScenario(timeoutMs = 60_000): Scenario {
+export function approvalScenario(timeoutMs = 5 * 60_000): Scenario {
   return async (ctx) => {
     const t0 = Date.now()
     started(ctx)
@@ -125,13 +182,13 @@ export function approvalScenario(timeoutMs = 60_000): Scenario {
       expiresAt: new Date(Date.now() + timeoutMs).toISOString(),
     })
 
-    const decision = await ctx.waitForDecision(executionId, timeoutMs)
+    const { decision, arguments: edited } = await ctx.waitForDecision(executionId, timeoutMs)
     let text: string
     if (decision === 'approved') {
-      ctx.emit('tool_call_started', { executionId, name: 'save_note' })
+      ctx.emit('tool_call_started', { executionId, name: 'save_note', ...(edited ? { arguments: edited } : {}) })
       await ctx.sleep(600)
       ctx.emit('tool_call_completed', { executionId, name: 'save_note', status: 'succeeded', durationMs: 580, summary: 'Note saved' })
-      text = APPROVAL_ANSWER_APPROVED
+      text = edited?.title ? APPROVAL_ANSWER_APPROVED.replace(args.title, String(edited.title)) : APPROVAL_ANSWER_APPROVED
     } else {
       ctx.emit('tool_call_completed', { executionId, name: 'save_note', status: decision, durationMs: 0 })
       text = decision === 'rejected' ? APPROVAL_ANSWER_REJECTED : APPROVAL_ANSWER_EXPIRED
@@ -184,10 +241,14 @@ export const scenarios: Record<ScenarioId, Scenario> = {
   queued,
   slow_first_token: slowFirstToken,
   tools,
+  documents,
+  tool_failed: toolFailed,
   approval: approvalScenario(),
+  approval_expires: approvalScenario(5000),
   drop_connection: dropConnection,
   interrupted,
   model_unavailable: modelUnavailable,
+  truncated,
   length,
   // Rejected at send time with 413; never reaches the engine.
   context_too_large: normal,

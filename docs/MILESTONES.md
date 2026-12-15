@@ -19,8 +19,8 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | F0 Web foundation and API contract | Running web app with tokens, typed client, mock backend | [Doc](milestones/F0-web-foundation.md). 33 unit/contract + 10 e2e tests. ADR 015 |
 | ✅ | F1 Chat core | Main chat screen streams from the simulator | [Doc](milestones/F1-chat-core.md). 54 unit/contract + 20 e2e tests. ADR 016 |
 | ✅ | F2 Chat experience | Search, rename, branches, model picker, auth screens, mobile | [Doc](milestones/F2-chat-experience.md). 87 unit/contract + 59 e2e tests. ADR 017 |
-| ⬜ | F3 Knowledge and tools UI | Projects, documents, citations, tools, Under the hood | Next |
-| ⬜ | F4 Personalisation UI | Settings, memory, assistants | |
+| ✅ | F3 Knowledge and tools UI | Projects, documents, citations, tools, Under the hood | [Doc](milestones/F3-knowledge-and-tools.md). 137 unit/contract + 108 e2e tests. ADR 018 |
+| ⬜ | F4 Personalisation UI | Settings, memory, assistants | Next |
 
 ## Phase C: Backend, replacing the mock feature by feature
 
@@ -40,9 +40,26 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: F3 Knowledge and tools UI
+## Current milestone: F4 Personalisation UI
 
-Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#milestone-f3-knowledge-and-tools-ui). Checklist to be written when F3 starts.
+Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when F4 starts.
+
+<details>
+<summary>F3 checklist (done)</summary>
+
+- [x] Contract first: projects, documents, approval with edited arguments, tool results, context manifest (ADR 018), with contract tests
+- [x] Mock: document pipeline with every status, duplicate, size and type refusals, new tool and truncation scenarios
+- [x] Projects: create, edit, delete (chats and files kept), start a chat, move a chat in or out
+- [x] Files: upload, live status, failure reasons, Retry, delete, on the project page and the Documents page
+- [x] Attach files to a message (button, drop, paste); Send waits until they are ready; chat, project and library scopes
+- [x] Citation chips with source preview, including deleted files
+- [x] Tool cards with results and failures; web search results
+- [x] Approval: approve, approve with changes, reject, expiry, cancel, refresh while waiting
+- [x] Under the hood: context, timing, sources, truncation warning; side panel or sheet
+- [x] Playwright at desktop and phone, including failure paths
+- [x] Milestone doc `milestones/F3-knowledge-and-tools.md`
+
+</details>
 
 <details>
 <summary>F2 checklist (done)</summary>
@@ -104,3 +121,6 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-01 | Repeated e2e runs found a race: TanStack Query reused a thread load that started before the send. Fixed by cancelling it before refetching |
 | 2026-12-13 | F2 done. Pulled search, export, branch switching, edit and feedback into the contract early (ADR 017). Adopted Radix for menus and dialogs |
 | 2026-12-13 | Keyboard and phone runs found six focus and timing bugs that desktop mouse tests missed, including a stale closure in the shortcut handler and the drawer closing on a toast tap (Radix decides "outside" at the click on touch) |
+| 2026-12-15 | F3 done. Projects, documents, approvals with edited arguments and the context manifest are in the contract (ADR 018). `GET /tools` stays in Milestone 8 |
+| 2026-12-15 | Screenshots found three layout problems that a green test suite missed, including the mock toolbar covering Cancel answer. The toolbar button is now icon-only on desktop too |
+| 2026-12-15 | Pulled chat attachments forward from Milestone 7 (UI and contract only). Documents is now a defined library that every chat can use. Image input stays a later extension |

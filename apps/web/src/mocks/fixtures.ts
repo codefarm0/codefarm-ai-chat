@@ -82,3 +82,55 @@ export const PGVECTOR_ANSWER = `For about 100K chunks, start with **HNSW**. It n
 \`\`\`sql
 CREATE INDEX ON chunk_embeddings_768 USING hnsw (embedding vector_cosine_ops);
 \`\`\``
+
+// ---------- Projects, documents and tools (F3) ----------
+
+export const PROJECT_SPRING_ID = '00000000-0000-4000-8000-0000000000a1'
+export const PROJECT_INTERVIEW_ID = '00000000-0000-4000-8000-0000000000a2'
+export const DOC_REFERENCE_ID = '00000000-0000-4000-8000-0000000000d1'
+export const DOC_NOTES_ID = '00000000-0000-4000-8000-0000000000d2'
+export const DOC_MCP_ID = '00000000-0000-4000-8000-0000000000d3'
+export const DOC_SCAN_ID = '00000000-0000-4000-8000-0000000000d4'
+export const DOC_RUNBOOK_ID = '00000000-0000-4000-8000-0000000000d5'
+
+export const PROJECT_INSTRUCTIONS =
+  'Prefer Spring AI 2.x APIs and say when an answer applies only to 1.x. Show Java examples with records, and cite the reference PDF when you use it.'
+
+export const DOCUMENTS_ANSWER = `Call the model through \`ChatModel\` and run the loop yourself. It returns the tool requests without executing them, so your code decides what happens next [1].
+
+1. Send the conversation with the tool definitions.
+2. If the response has tool calls, check each one against your policy.
+3. Run the allowed ones, append the results, and call the model again.
+
+Put a limit on the number of rounds. Local models sometimes ask for the same tool repeatedly [2].`
+
+export const DOCUMENT_CITATIONS = [
+  {
+    marker: 1,
+    sourceType: 'document' as const,
+    sourceId: DOC_REFERENCE_ID,
+    title: 'spring-ai-reference.pdf',
+    locator: 'p. 112',
+    snippet: 'When using ChatModel directly, tool calls are returned to the caller. The application is responsible for executing them and for continuing the conversation.',
+  },
+  {
+    marker: 2,
+    sourceType: 'document' as const,
+    sourceId: DOC_NOTES_ID,
+    title: 'tool-calling-notes.md',
+    locator: 'Loop limits',
+    snippet: 'llama3.1:8b repeated the same call in some runs. Stop after a fixed number of rounds and tell the model why.',
+  },
+]
+
+export const TOOL_FAILED_ANSWER = `I couldn't open that page: it points to a private address, and the page reader only follows public links.
+
+From what I already know, a session timeout of 45 seconds is the default in recent Kafka versions. Paste the relevant part of the page if you'd like me to check it against your setup.`
+
+export const ATTACHMENT_SNIPPET = 'Placeholder passage. The mock API stores your file but doesn’t read it.'
+
+export const attachmentAnswer = (names: string[]) => `I used the ${names.length === 1 ? 'file' : 'files'} you attached:
+
+${names.map((name, i) => `- **${name}** [${i + 1}]`).join('\n')}
+
+This is the mock API, so the files weren't really read. Only this chat can use them.`

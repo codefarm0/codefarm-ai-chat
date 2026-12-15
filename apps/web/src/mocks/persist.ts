@@ -9,7 +9,8 @@ import type { Db } from './db'
 import type { SimulatorEngine } from './simulator/engine'
 
 export const MOCK_DB_KEY = 'codefarm.mock.db'
-const VERSION = 1
+/** Bump when the saved shape changes: older snapshots are dropped and the seed data returns. */
+const VERSION = 3
 
 export interface SavedRun {
   generationId: string
@@ -25,6 +26,8 @@ export interface MockSnapshot {
   conversations: Array<[string, ReturnType<Db['conversations']['get']> & object]>
   messages: Array<[string, ReturnType<Db['messages']['get']> & object]>
   generations: Array<[string, ReturnType<Db['generations']['get']> & object]>
+  projects: Array<[string, ReturnType<Db['projects']['get']> & object]>
+  documents: Array<[string, ReturnType<Db['documents']['get']> & object]>
   sends: Array<[string, ReturnType<Db['sends']['get']> & object]>
   runs: SavedRun[]
 }
@@ -38,6 +41,8 @@ export function snapshot(db: Db, engine: SimulatorEngine): MockSnapshot {
     conversations: [...db.conversations],
     messages: [...db.messages],
     generations: [...db.generations],
+    projects: [...db.projects],
+    documents: [...db.documents],
     sends: [...db.sends],
     runs: [...engine.runs.values()]
       .filter((run) => !run.done)
@@ -53,6 +58,8 @@ export function toDb(s: MockSnapshot): Db {
     conversations: new Map(s.conversations),
     messages: new Map(s.messages),
     generations: new Map(s.generations),
+    projects: new Map(s.projects),
+    documents: new Map(s.documents),
     sends: new Map(s.sends),
   }
 }

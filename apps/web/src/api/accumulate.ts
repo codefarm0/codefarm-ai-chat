@@ -96,7 +96,11 @@ export function applyEvent(state: AnswerState, ev: GenerationEvent): AnswerState
         ...next,
         status: 'running',
         pendingApproval: undefined,
-        content: updateTool(state.content, ev.data.executionId, { status: 'running' }),
+        content: updateTool(state.content, ev.data.executionId, {
+          status: 'running',
+          // Present when the user edited them before approving.
+          ...(ev.data.arguments !== undefined ? { arguments: ev.data.arguments } : {}),
+        }),
       }
     case 'tool_call_completed':
       return {
@@ -107,6 +111,7 @@ export function applyEvent(state: AnswerState, ev: GenerationEvent): AnswerState
           status: ev.data.status,
           durationMs: ev.data.durationMs,
           ...(ev.data.summary !== undefined ? { summary: ev.data.summary } : {}),
+          ...(ev.data.results !== undefined ? { results: ev.data.results } : {}),
         }),
       }
     case 'citation': {

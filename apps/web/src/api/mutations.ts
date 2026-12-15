@@ -1,8 +1,8 @@
 /** Plain async calls for the chat actions. Components wrap them with state as needed. */
 import { api, ApiError, unwrap } from './client'
-import type { FeedbackRating, LoginRequest, RegisterRequest, UpdateConversationRequest } from './types'
+import type { CreateProjectRequest, FeedbackRating, LoginRequest, RegisterRequest, UpdateConversationRequest, UpdateProjectRequest } from './types'
 
-export const createConversation = (body: { modelId?: string; isTemporary?: boolean } = {}) =>
+export const createConversation = (body: { modelId?: string; isTemporary?: boolean; projectId?: string } = {}) =>
   unwrap(api.POST('/conversations', { body }))
 
 export const updateConversation = (conversationId: string, body: UpdateConversationRequest) =>
@@ -24,11 +24,11 @@ export async function exportConversation(conversationId: string, format: ExportF
   return { blob: data as Blob, fileName: name ?? (format === 'json' ? 'conversation.json' : 'conversation.md') }
 }
 
-export const sendMessage = (conversationId: string, text: string, clientMessageId: string, modelId?: string) =>
+export const sendMessage = (conversationId: string, text: string, clientMessageId: string, attachmentIds: string[] = []) =>
   unwrap(
     api.POST('/conversations/{conversationId}/messages', {
       params: { path: { conversationId } },
-      body: { clientMessageId, text, ...(modelId ? { modelId } : {}) },
+      body: { clientMessageId, text, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) },
     }),
   )
 
@@ -44,12 +44,45 @@ export const setActiveLeaf = (conversationId: string, messageId: string) =>
 export const setFeedback = (messageId: string, rating: FeedbackRating | null) =>
   unwrap(api.PUT('/messages/{messageId}/feedback', { params: { path: { messageId } }, body: { rating } }))
 
-export const decideToolExecution = (executionId: string, approve: boolean) =>
+/** `args` replaces the model's arguments with the ones the user edited. */
+export const approveToolExecution = (executionId: string, args?: Record<string, unknown>) =>
   unwrap(
-    api.POST(approve ? '/tool-executions/{executionId}/approve' : '/tool-executions/{executionId}/reject', {
+    api.POST('/tool-executions/{executionId}/approve', {
       params: { path: { executionId } },
+      ...(args ? { body: { arguments: args } } : {}),
     }),
   )
+
+export const rejectToolExecution = (executionId: string) =>
+  unwrap(api.POST('/tool-executions/{executionId}/reject', { params: { path: { executionId } } }))
+
+export const createProject = (body: CreateProjectRequest) => unwrap(api.POST('/projects', { body }))
+
+export const updateProject = (projectId: string, body: UpdateProjectRequest) =>
+  unwrap(api.PATCH('/projects/{projectId}', { params: { path: { projectId } }, body }))
+
+export const deleteProject = (projectId: string) => unwrap(api.DELETE('/projects/{projectId}', { params: { path: { projectId } } }))
+
+/** Goes to the library unless it is for a project or a chat message. */
+export const uploadDocument = (file: File, { projectId, forChat = false }: { projectId?: string; forChat?: boolean } = {}) =>
+  unwrap(
+    api.POST('/documents', {
+      // The contract types binary parts as strings; the serializer below sends the real file.
+      body: { file: file as unknown as string, forChat, ...(projectId ? { projectId } : {}) },
+      bodySerializer(body) {
+        const form = new FormData()
+        form.set('file', body.file as unknown as File)
+        if (body.forChat) form.set('forChat', 'true')
+        if (body.projectId) form.set('projectId', body.projectId)
+        return form
+      },
+    }),
+  )
+
+export const deleteDocument = (documentId: string) => unwrap(api.DELETE('/documents/{documentId}', { params: { path: { documentId } } }))
+
+export const reprocessDocument = (documentId: string) =>
+  unwrap(api.POST('/documents/{documentId}/reprocess', { params: { path: { documentId } } }))
 
 /** Stop generating. A 409 means it already ended, which is fine. */
 export async function cancelGeneration(generationId: string) {

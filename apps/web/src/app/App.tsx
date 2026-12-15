@@ -7,7 +7,9 @@ import { Toaster } from '@/components/Toaster'
 import { ArchivedPage } from '@/features/conversations/ArchivedPage'
 import { LoginPage, RegisterPage } from '@/features/auth/AuthPages'
 import { ChatPage } from '@/features/chat/ChatPage'
+import { DocumentsPage } from '@/features/documents/DocumentsPage'
 import { AppLayout } from '@/features/layout/AppLayout'
+import { ProjectPage } from '@/features/projects/ProjectPage'
 
 const DevToolbar = lazy(() => import('@/mocks/DevToolbar').then((m) => ({ default: m.DevToolbar })))
 
@@ -20,6 +22,8 @@ const router = createBrowserRouter([
       { path: '/', element: <ChatPage /> },
       { path: '/c/:conversationId', element: <ChatPage /> },
       { path: '/archived', element: <ArchivedPage /> },
+      { path: '/documents', element: <DocumentsPage /> },
+      { path: '/projects/:projectId', element: <ProjectPage /> },
       { path: '*', element: <ChatPage /> },
     ],
   },

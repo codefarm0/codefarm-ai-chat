@@ -6,10 +6,27 @@
 import { create } from 'zustand'
 
 export const NEW_CHAT = 'new'
+export const projectDraftKey = (projectId: string) => `project:${projectId}`
 
 export interface SendError {
   code?: string
   message: string
+}
+
+/** A file chosen for the next message. `documentId` is set once it is uploaded. */
+export interface DraftAttachment {
+  id: string
+  fileName: string
+  mimeType: string
+  sizeBytes: number
+  documentId?: string
+  /** Refused here or by the server: it can only be removed. */
+  error?: string
+}
+
+export interface PendingMessage {
+  text: string
+  attachments: DraftAttachment[]
 }
 
 /** Choices on the welcome screen, applied when the first message creates the chat. */
@@ -23,9 +40,11 @@ interface ComposerState {
   setNewChat: (patch: Partial<NewChatOptions>) => void
   drafts: Record<string, string>
   errors: Record<string, SendError | undefined>
-  /** Text being sent, shown as the user's message until the thread reloads with it. */
-  pending: Record<string, string | undefined>
-  setPending: (key: string, text: string | undefined) => void
+  attachments: Record<string, DraftAttachment[] | undefined>
+  setAttachments: (key: string, change: (list: DraftAttachment[]) => DraftAttachment[]) => void
+  /** The message being sent, shown until the thread reloads with it. */
+  pending: Record<string, PendingMessage | undefined>
+  setPending: (key: string, message: PendingMessage | undefined) => void
   setDraft: (key: string, text: string) => void
   setError: (key: string, error: SendError | undefined) => void
 }
@@ -35,8 +54,10 @@ export const useComposerStore = create<ComposerState>()((set) => ({
   setNewChat: (patch) => set((s) => ({ newChat: { ...s.newChat, ...patch } })),
   drafts: {},
   errors: {},
+  attachments: {},
+  setAttachments: (key, change) => set((s) => ({ attachments: { ...s.attachments, [key]: change(s.attachments[key] ?? []) } })),
   pending: {},
-  setPending: (key, text) => set((s) => ({ pending: { ...s.pending, [key]: text } })),
+  setPending: (key, message) => set((s) => ({ pending: { ...s.pending, [key]: message } })),
   setDraft: (key, text) => set((s) => ({ drafts: { ...s.drafts, [key]: text } })),
   setError: (key, error) => set((s) => ({ errors: { ...s.errors, [key]: error } })),
 }))

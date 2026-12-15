@@ -10,7 +10,7 @@ import { applyEvent, initialAnswer, type AnswerState } from '@/api/accumulate'
 import { SseParser, type RawSseEvent } from '@/api/sse'
 import { isTerminalEvent, type GenerationEvent } from '@/api/types'
 import { assertSchema, assertSseEvent } from '@/test/contract'
-import { APPROVAL_ANSWER_APPROVED, APPROVAL_ANSWER_EXPIRED, APPROVAL_ANSWER_REJECTED, STREAM_ANSWER, TOOLS_ANSWER } from '../fixtures'
+import { APPROVAL_ANSWER_APPROVED, APPROVAL_ANSWER_EXPIRED, APPROVAL_ANSWER_REJECTED, DOC_REFERENCE_ID, DOC_SCAN_ID, DOCUMENTS_ANSWER, PROJECT_INTERVIEW_ID, PROJECT_SPRING_ID, STREAM_ANSWER, TOOL_FAILED_ANSWER, TOOLS_ANSWER } from '../fixtures'
 import { createMockBackend, type MockBackend } from '../handlers'
 import { snapshot } from '../persist'
 import { resetMockSettings, setMockSettings, type ScenarioId } from '../settings'
@@ -111,6 +111,9 @@ describe('every scenario streams events that match the contract', () => {
     ['queued', 'generation_completed', STREAM_ANSWER],
     ['slow_first_token', 'generation_completed', STREAM_ANSWER],
     ['tools', 'generation_completed', TOOLS_ANSWER],
+    ['documents', 'generation_completed', DOCUMENTS_ANSWER],
+    ['tool_failed', 'generation_completed', TOOL_FAILED_ANSWER],
+    ['truncated', 'generation_completed', STREAM_ANSWER],
     ['length', 'generation_completed', null],
     ['interrupted', 'generation_failed', null],
     ['model_unavailable', 'generation_failed', null],
@@ -740,5 +743,312 @@ describe('auth (F2)', () => {
       expect(res.status).toBe(401)
       assertSchema('ProblemDetails', res.body)
     }
+  })
+})
+
+describe('projects (F3)', () => {
+  it('lists, creates, updates and validates', async () => {
+    const list = await json<Array<{ name: string }>>('/projects')
+    list.body.forEach((p) => assertSchema('Project', p))
+    expect(list.body.map((p) => p.name)).toEqual(['Interview prep', 'Spring AI deep dive'])
+
+    const created = await json<{ id: string }>('/projects', { method: 'POST', body: JSON.stringify({ name: ' Kafka ' }) })
+    expect(created.status).toBe(201)
+    assertSchema('Project', created.body)
+    expect(created.body).toMatchObject({ name: 'Kafka', instructions: '' })
+
+    const path = `/projects/${created.body.id}`
+    const patched = await json('' + path, { method: 'PATCH', body: JSON.stringify({ instructions: 'Use Java 25.' }) })
+    expect(patched.body).toMatchObject({ name: 'Kafka', instructions: 'Use Java 25.' })
+
+    for (const [p, init, status] of [
+      ['/projects', { method: 'POST', body: '{"name":" "}' }, 400],
+      [path, { method: 'PATCH', body: '{}' }, 400],
+      [path, { method: 'PATCH', body: '{"name":""}' }, 400],
+      [`/projects/${crypto.randomUUID()}`, {}, 404],
+    ] as const) {
+      const res = await json(p, init)
+      expect(res.status).toBe(status)
+      assertSchema('ProblemDetails', res.body)
+    }
+  })
+
+  it('filters chats by project, with a preview, and rejects an unknown project', async () => {
+    const page = await json<{ items: Array<{ projectId: string; preview: string }> }>(`/conversations?projectId=${PROJECT_SPRING_ID}`)
+    assertSchema('ConversationPage', page.body)
+    expect(page.body.items).toHaveLength(4)
+    expect(page.body.items.every((c) => c.projectId === PROJECT_SPRING_ID && c.preview.length > 0)).toBe(true)
+
+    const created = await json<{ projectId: string }>('/conversations', { method: 'POST', body: JSON.stringify({ projectId: PROJECT_INTERVIEW_ID }) })
+    expect(created.body.projectId).toBe(PROJECT_INTERVIEW_ID)
+    const bad = await json('/conversations', { method: 'POST', body: JSON.stringify({ projectId: crypto.randomUUID() }) })
+    expect(bad.status).toBe(400)
+  })
+
+  it('deleting a project keeps its chats and files', async () => {
+    const before = [backend.db.conversations.size, backend.db.documents.size]
+    expect((await json(`/projects/${PROJECT_SPRING_ID}`, { method: 'DELETE' })).status).toBe(204)
+    expect([backend.db.conversations.size, backend.db.documents.size]).toEqual(before)
+    const doc = await json<{ projectId: string | null }>(`/documents/${DOC_REFERENCE_ID}`)
+    expect(doc.body.projectId).toBeNull()
+  })
+})
+
+describe('documents (F3)', () => {
+  type Doc = { id: string; status: string; errorCode: string | null; chunkCount: number | null; fileName: string }
+
+  async function upload(name: string, content: BlobPart, projectId: string | null = PROJECT_INTERVIEW_ID) {
+    const form = new FormData()
+    form.set('file', new File([content], name))
+    if (projectId) form.set('projectId', projectId)
+    const res = await fetch(`${API}/documents`, { method: 'POST', body: form })
+    return { status: res.status, body: (await res.json()) as Doc & { code?: string } }
+  }
+
+  /** Polls like the UI does, checking every intermediate state against the contract. */
+  async function settle(id: string) {
+    const seen = new Set<string>()
+    for (;;) {
+      const { body } = await json<Doc & { stage: string | null }>(`/documents/${id}`)
+      assertSchema('Document', body)
+      seen.add(body.stage ?? body.status)
+      if (body.status !== 'processing') return { doc: body, seen }
+    }
+  }
+
+  it('seeds every status on the mockup', async () => {
+    const { body } = await json<Doc[]>(`/documents?projectId=${PROJECT_SPRING_ID}`)
+    body.forEach((d) => assertSchema('Document', d))
+    expect(new Set(body.map((d) => d.status))).toEqual(new Set(['ready', 'processing', 'failed']))
+  })
+
+  it('an upload goes through its stages to ready', async () => {
+    setMockSettings({ delayScale: 0.1 })
+    const { status, body } = await upload('notes.md', '# Notes')
+    expect(status).toBe(201)
+    assertSchema('Document', body)
+    const { doc, seen } = await settle(body.id)
+    expect(doc).toMatchObject({ status: 'ready', chunkCount: 1 })
+    for (const stage of ['extracting', 'embedding', 'ready']) expect(seen).toContain(stage)
+  })
+
+  it('a scan fails with a reason, and Retry runs it again', async () => {
+    const retried = await json(`/documents/${DOC_SCAN_ID}/reprocess`, { method: 'POST' })
+    expect(retried.status).toBe(202)
+    assertSchema('Document', retried.body)
+    expect((await json(`/documents/${DOC_SCAN_ID}/reprocess`, { method: 'POST' })).status).toBe(409)
+    expect((await settle(DOC_SCAN_ID)).doc).toMatchObject({ status: 'failed', errorCode: 'NO_TEXT_FOUND' })
+  })
+
+  it('fails while Ollama is down and recovers on Retry', async () => {
+    setMockSettings({ ollamaDown: true })
+    const { body } = await upload('a.txt', 'hello')
+    expect((await settle(body.id)).doc.errorCode).toBe('EMBEDDING_UNAVAILABLE')
+    setMockSettings({ ollamaDown: false })
+    await json(`/documents/${body.id}/reprocess`, { method: 'POST' })
+    expect((await settle(body.id)).doc.status).toBe('ready')
+  })
+
+  it.each([
+    ['an empty file', 'a.md', '', 400, 'VALIDATION_FAILED'],
+    ['an unsupported type', 'a.docx', 'x', 415, 'UNSUPPORTED_FILE_TYPE'],
+    ['text renamed to .pdf', 'a.pdf', 'plain text', 415, 'UNSUPPORTED_FILE_TYPE'],
+    ['a file over 25 MB', 'big.txt', new Uint8Array(25 * 1024 * 1024 + 1).fill(97), 413, 'FILE_TOO_LARGE'],
+  ])('rejects %s', async (_label, name, content, status, code) => {
+    const res = await upload(name, content)
+    expect(res.status).toBe(status)
+    expect(res.body.code).toBe(code)
+    assertSchema('ProblemDetails', res.body)
+  })
+
+  it('rejects a duplicate name in the same project only', async () => {
+    expect((await upload('same.md', 'a')).status).toBe(201)
+    expect((await upload('same.md', 'b')).status).toBe(409)
+    expect((await upload('same.md', 'b', null)).status).toBe(201)
+  })
+
+  it('deletes a document', async () => {
+    expect((await json(`/documents/${DOC_REFERENCE_ID}`, { method: 'DELETE' })).status).toBe(204)
+    expect((await json(`/documents/${DOC_REFERENCE_ID}`)).status).toBe(404)
+  })
+})
+
+describe('attachments and document scopes (F3)', () => {
+  type Doc = { id: string; scope: string; projectId: string | null; conversationId: string | null; status: string }
+  type Thread = { messages: Array<{ id: string; role: string; content: Array<{ type: string; documentId?: string; fileName?: string }> }> }
+
+  async function upload(name: string, fields: Record<string, string> = { forChat: 'true' }) {
+    const form = new FormData()
+    form.set('file', new File(['# Hi'], name))
+    for (const [k, v] of Object.entries(fields)) form.set(k, v)
+    const res = await fetch(`${API}/documents`, { method: 'POST', body: form })
+    return { status: res.status, body: (await res.json()) as Doc }
+  }
+  async function readyFile(name = 'notes.md') {
+    const { body } = await upload(name)
+    setMockSettings({ delayScale: 0 })
+    await json(`/documents/${body.id}`)
+    setMockSettings({ delayScale: 0.05 })
+    return body.id
+  }
+  const sendWith = (conversationId: string, attachmentIds: string[], text = 'Summarise this') =>
+    json<{ generationId: string; userMessageId: string; code?: string; detail?: string }>(`/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ clientMessageId: crypto.randomUUID(), text, attachmentIds }),
+    })
+  const listed = async () => (await json<Doc[]>('/documents')).body.map((d) => d.id)
+
+  it('sends a file with a message, and the answer cites it', async () => {
+    const chat = await newConversation()
+    const id = await readyFile()
+    expect(await listed()).not.toContain(id)
+    const { status, body } = await sendWith(chat, [id])
+    expect(status).toBe(202)
+    const events = await (await openStream(body.generationId)).readToEnd()
+    events.forEach((e) => assertSseEvent(e))
+    expect(fold(events).content.find((p) => p.type === 'citation')).toMatchObject({ sourceId: id, title: 'notes.md' })
+
+    const thread = await json<Thread>(`/conversations/${chat}/messages`)
+    assertSchema('MessageThread', thread.body)
+    expect(thread.body.messages[0]!.content[0]).toMatchObject({ type: 'attachment', documentId: id, fileName: 'notes.md' })
+    const doc = await json<Doc>(`/documents/${id}`)
+    assertSchema('Document', doc.body)
+    expect(doc.body).toMatchObject({ scope: 'chat', conversationId: chat })
+    expect(await listed()).toContain(id)
+  })
+
+  it('an edited message keeps its files', async () => {
+    const chat = await newConversation()
+    const { body } = await sendWith(chat, [await readyFile()])
+    await (await openStream(body.generationId)).readToEnd()
+    const edited = await json(`/messages/${body.userMessageId}/edit`, { method: 'POST', body: JSON.stringify({ clientMessageId: crypto.randomUUID(), text: 'Shorter' }) })
+    expect(edited.status).toBe(202)
+    const thread = await json<Thread>(`/conversations/${chat}/messages`)
+    expect(thread.body.messages[0]!.content.map((p) => p.type)).toEqual(['attachment', 'text'])
+  })
+
+  it('refuses a file that is not ready, and attaches nothing', async () => {
+    setMockSettings({ delayScale: 1 })
+    const chat = await newConversation()
+    const { body: doc } = await upload('slow.md')
+    const res = await sendWith(chat, [doc.id])
+    expect(res.status).toBe(409)
+    expect(res.body.code).toBe('ATTACHMENT_NOT_READY')
+    assertSchema('ProblemDetails', res.body)
+    expect((await json<Doc>(`/documents/${doc.id}`)).body.conversationId).toBeNull()
+    expect((await json<Thread>(`/conversations/${chat}/messages`)).body.messages).toEqual([])
+  })
+
+  it('refuses files that belong somewhere else', async () => {
+    const id = await readyFile()
+    const first = await newConversation()
+    expect((await sendWith(first, [id])).status).toBe(202)
+    const other = await newConversation()
+    expect((await sendWith(other, [id])).status).toBe(400)
+    expect((await sendWith(other, [DOC_REFERENCE_ID])).status).toBe(400)
+    expect((await sendWith(other, [crypto.randomUUID()])).status).toBe(400)
+  })
+
+  it('sets the scope from the upload', async () => {
+    expect((await upload('a.md')).body.scope).toBe('chat')
+    expect((await upload('a.md')).status).toBe(201)
+    expect((await upload('a.md', {})).body.scope).toBe('library')
+    expect((await upload('a.md', { projectId: PROJECT_SPRING_ID })).body).toMatchObject({ scope: 'project', projectId: PROJECT_SPRING_ID })
+    expect((await upload('b.md', { projectId: PROJECT_SPRING_ID, forChat: 'true' })).status).toBe(400)
+  })
+
+  it('deleting a chat deletes its files; deleting a project moves files to the library', async () => {
+    const chat = await newConversation()
+    const id = await readyFile()
+    await sendWith(chat, [id])
+    await json(`/conversations/${chat}`, { method: 'DELETE' })
+    expect((await json(`/documents/${id}`)).status).toBe(404)
+    await json(`/projects/${PROJECT_SPRING_ID}`, { method: 'DELETE' })
+    expect((await json<Doc>(`/documents/${DOC_REFERENCE_ID}`)).body).toMatchObject({ scope: 'library', projectId: null })
+  })
+
+  it('keeps temporary chats out of the list, and purges files never sent', async () => {
+    const temporary = await json<{ id: string }>('/conversations', { method: 'POST', body: JSON.stringify({ isTemporary: true }) })
+    const sent = await readyFile()
+    await sendWith(temporary.body.id, [sent])
+    expect(await listed()).not.toContain(sent)
+
+    const unsent = await readyFile()
+    backend.db.documents.get(unsent)!.createdAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
+    await listed()
+    expect(backend.db.documents.has(unsent)).toBe(false)
+    expect(backend.db.documents.has(sent)).toBe(true)
+  })
+})
+
+describe('approving with edited arguments (F3)', () => {
+  async function pending() {
+    setMockSettings({ scenario: 'approval' })
+    const { body } = await send(await newConversation())
+    const stream = await openStream(body.generationId)
+    const events = await stream.readUntil((e) => e.event === 'tool_approval_required')
+    const { executionId } = JSON.parse(events.at(-1)!.data) as { executionId: string }
+    const approve = (args: unknown) =>
+      json(`/tool-executions/${executionId}/approve`, { method: 'POST', body: JSON.stringify({ arguments: args }) })
+    return { stream, approve, generationId: body.generationId }
+  }
+
+  it('runs the tool with the edited values', async () => {
+    const { stream, approve } = await pending()
+    expect((await approve({ title: 'My title', content: 'Mine' })).status).toBe(204)
+    await stream.readToEnd()
+    assertWellFormedStream(stream.received)
+    const answer = fold(stream.received)
+    expect(answer.content.find((p) => p.type === 'tool_call')).toMatchObject({ status: 'succeeded', arguments: { title: 'My title', content: 'Mine' } })
+    expect(textOf(answer)).toContain('My title')
+  })
+
+  it('refuses missing, extra or empty values and stays pending', async () => {
+    const { approve, stream } = await pending()
+    for (const args of [{ title: 'x' }, { title: 'x', content: 'y', extra: 'z' }, { title: ' ', content: 'y' }]) {
+      const res = await approve(args)
+      expect(res.status).toBe(400)
+      assertSchema('ProblemDetails', res.body)
+    }
+    expect((await approve({ title: 'x', content: 'y' })).status).toBe(204)
+    await stream.readToEnd()
+  })
+})
+
+describe('context manifest (F3)', () => {
+  type Gen = { contextManifest: { estimatedPromptTokens: number; layers: Array<{ kind: string; tokens: number; included?: number }> }; usage: { estimatedPromptTokens: number; promptTokens: number }; truncation: string }
+
+  async function run(scenario: ScenarioId, conversationId?: string) {
+    setMockSettings({ scenario })
+    const { body } = await send(conversationId ?? (await newConversation()))
+    await (await openStream(body.generationId)).readToEnd()
+    const generation = await json<Gen>(`/generations/${body.generationId}`)
+    assertSchema('Generation', generation.body)
+    return generation.body
+  }
+  const layer = (g: Gen, kind: string) => g.contextManifest.layers.find((l) => l.kind === kind)
+
+  it('layers add up to the estimate the stream reported', async () => {
+    const g = await run('documents')
+    const sum = g.contextManifest.layers.reduce((n, l) => n + l.tokens, 0)
+    expect(sum).toBe(g.contextManifest.estimatedPromptTokens)
+    expect(g.usage.estimatedPromptTokens).toBe(sum)
+    expect(g.truncation).toBe('none')
+    expect(layer(g, 'document_passages')?.included).toBe(4)
+  })
+
+  it('counts earlier messages and project instructions', async () => {
+    const c = await json<{ id: string }>('/conversations', { method: 'POST', body: JSON.stringify({ projectId: PROJECT_SPRING_ID }) })
+    const first = await run('normal', c.body.id)
+    expect(layer(first, 'recent_messages')?.included).toBe(0)
+    expect(layer(first, 'project_instructions')?.tokens).toBeGreaterThan(0)
+    const second = await run('normal', c.body.id)
+    expect(layer(second, 'recent_messages')?.included).toBe(2)
+  })
+
+  it('flags a prompt that Ollama cut', async () => {
+    const g = await run('truncated')
+    expect(g.truncation).toBe('suspected')
+    expect(g.usage.promptTokens).toBe(8192)
   })
 })

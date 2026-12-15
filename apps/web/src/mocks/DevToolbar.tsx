@@ -24,7 +24,7 @@ export function DevToolbar() {
   const field = 'h-9 w-full rounded-[var(--radius-control)] border border-border bg-surface px-2 text-sm'
 
   return (
-    <div className="fixed top-[76px] right-3 z-30 font-sans" data-testid="dev-toolbar">
+    <div className="fixed top-[76px] right-3 z-30 font-sans md:top-auto md:bottom-3" data-testid="dev-toolbar">
       {open ? (
         <section
           aria-label="Mock API controls"
@@ -102,12 +102,13 @@ export function DevToolbar() {
         <button
           type="button"
           onClick={() => setOpen(true)}
+          title={`Mock: ${SCENARIOS[settings.scenario]}`}
           className={cn(
             'flex h-9 items-center gap-2 rounded-full border border-border bg-surface px-3 text-xs font-medium shadow-md hover:bg-muted',
           )}
         >
           <FlaskConical className="size-4 text-primary" aria-hidden />
-          <span className="sr-only md:not-sr-only">Mock: {SCENARIOS[settings.scenario]}</span>
+          <span className="sr-only">Mock: {SCENARIOS[settings.scenario]}</span>
         </button>
       )}
     </div>

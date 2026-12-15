@@ -1,7 +1,7 @@
-import { Archive, Keyboard, LogOut, Plus, X } from 'lucide-react'
-import { useState } from 'react'
+import { Archive, FileText, Folder, Keyboard, LogOut, Plus, X } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { Link, NavLink } from 'react-router'
-import { useConversations, useCurrentUser } from '@/api/queries'
+import { useConversations, useCurrentUser, useProjects } from '@/api/queries'
 import { Logo } from '@/components/Logo'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import {
@@ -15,6 +15,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useSignOut } from '../auth/useSignOut'
 import { ConversationMenu } from '../conversations/ConversationMenu'
+import { ProjectDialog } from '../projects/ProjectDialog'
 import { ariaKeys, isMac } from '../shortcuts/shortcuts'
 import { useShortcutsStore } from '../shortcuts/store'
 import { groupConversations } from './groupConversations'
@@ -72,6 +73,46 @@ function UserMenu({ onClose }: { onClose?: () => void }) {
   )
 }
 
+const navRow = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    'flex h-11 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 text-sm text-foreground hover:bg-surface md:h-10',
+    isActive && 'bg-accent font-semibold text-accent-foreground hover:bg-accent',
+  )
+
+function Projects({ onNavigate }: { onNavigate?: () => void }) {
+  const projects = useProjects()
+  const [creating, setCreating] = useState(false)
+  const add = useRef<HTMLButtonElement>(null)
+  return (
+    <section aria-labelledby="projects-heading" className="flex flex-col gap-0.5">
+      <div className="flex items-center justify-between pl-2.5">
+        <h2 id="projects-heading" className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          Projects
+        </h2>
+        <button ref={add} type="button" aria-label="New project" onClick={() => setCreating(true)} className="flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-surface hover:text-foreground md:size-8">
+          <Plus className="size-4" aria-hidden />
+        </button>
+      </div>
+      {projects.isError && (
+        <p role="alert" className="px-2.5 text-sm text-danger-foreground">
+          Couldn’t load projects.
+        </p>
+      )}
+      <ul className="flex flex-col gap-0.5">
+        {projects.data?.map((p) => (
+          <li key={p.id}>
+            <NavLink to={`/projects/${p.id}`} onClick={onNavigate} className={navRow}>
+              <Folder className="size-[18px] shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{p.name}</span>
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+      {creating && <ProjectDialog onClose={() => setCreating(false)} returnFocus={() => add.current?.focus()} />}
+    </section>
+  )
+}
+
 export function Sidebar({ onClose }: { onClose?: () => void }) {
   const conversations = useConversations()
   const [query, setQuery] = useState('')
@@ -120,6 +161,11 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
           <SearchResults query={query} onNavigate={onClose} />
         ) : (
           <>
+            <NavLink to="/documents" onClick={onClose} className={navRow}>
+              <FileText className="size-[18px]" aria-hidden />
+              Documents
+            </NavLink>
+            <Projects onNavigate={onClose} />
             {conversations.isLoading && <p className="px-2.5 text-sm text-muted-foreground">Loading chats…</p>}
             {conversations.isError && (
               <p role="alert" className="px-2.5 text-sm text-danger-foreground">

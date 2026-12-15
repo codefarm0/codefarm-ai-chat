@@ -1,8 +1,11 @@
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp, Paperclip } from 'lucide-react'
 import { useEffect, useRef, type FormEvent, type KeyboardEvent } from 'react'
 import { cn } from '@/lib/utils'
 import { useComposerStore } from '@/stores/composer'
+import { ACCEPT } from '../documents/describe'
 import { COMPOSER_ID } from '../shortcuts/store'
+import { AttachmentTray, useFileDrop } from './Attachments'
+import { useAttachments } from './useAttachments'
 
 const MAX_HEIGHT = 200
 
@@ -31,6 +34,9 @@ export function Composer({
   const setDraft = useComposerStore((s) => s.setDraft)
   const setError = useComposerStore((s) => s.setError)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const { items, attach, remove, retry, allReady } = useAttachments(draftKey)
+  const dropping = useFileDrop(attach, !sending)
 
   // Grow with the text, up to a limit, then scroll.
   useEffect(() => {
@@ -50,7 +56,7 @@ export function Composer({
     if (!busy && (document.activeElement === document.body || document.activeElement === null)) ref.current?.focus()
   }, [busy])
 
-  const canSend = text.trim().length > 0 && !busy && !sending
+  const canSend = text.trim().length > 0 && !busy && !sending && allReady
 
   function submit(e?: FormEvent) {
     e?.preventDefault()
@@ -72,8 +78,17 @@ export function Composer({
           'flex flex-col gap-2 rounded-[var(--radius-composer)] border bg-surface py-3 pr-3 pl-4 shadow-[0_6px_24px_color-mix(in_srgb,var(--foreground)_6%,transparent)]',
           error?.code === 'CONTEXT_TOO_LARGE' ? 'border-danger-border' : 'border-border',
           'focus-within:border-ring',
+          dropping && 'border-primary bg-accent',
         )}
       >
+        <AttachmentTray
+          items={items}
+          onRemove={(id) => {
+            remove(id)
+            ref.current?.focus()
+          }}
+          onRetry={(id) => void retry(id)}
+        />
         <label className="block">
           <span className="sr-only">Message Codefarm AI</span>
           <textarea
@@ -87,6 +102,13 @@ export function Composer({
               if (error) setError(draftKey, undefined)
             }}
             onKeyDown={onKeyDown}
+            onPaste={(e) => {
+              // Copied text can carry an image of itself. Then the text is what was meant.
+              const files = [...e.clipboardData.files]
+              if (files.length === 0 || e.clipboardData.types.includes('text/plain')) return
+              e.preventDefault()
+              attach(files)
+            }}
             className={cn(
               'block w-full resize-none bg-transparent leading-normal text-foreground outline-none placeholder:text-muted-foreground',
               large ? 'text-base' : 'text-[15px]',
@@ -99,7 +121,32 @@ export function Composer({
             {error.message}
           </p>
         )}
-        <div className="flex items-center justify-end gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            accept={ACCEPT}
+            className="hidden"
+            data-testid="attach-input"
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])]
+              // Clear it, so choosing the same file again still counts as a change.
+              e.target.value = ''
+              if (files.length > 0) attach(files)
+              ref.current?.focus()
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Attach files"
+            title="Attach files: PDF, Markdown or text. Only this chat can use them."
+            disabled={sending}
+            onClick={() => fileInput.current?.click()}
+            className="mr-auto -ml-2 flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+          >
+            <Paperclip className="size-[18px]" aria-hidden />
+          </button>
           {busy ? (
             <button
               type="button"

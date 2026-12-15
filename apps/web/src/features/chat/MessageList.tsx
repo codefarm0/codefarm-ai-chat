@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { Message } from '@/api/types'
+import type { PendingMessage } from '@/stores/composer'
 import { AssistantMessage } from './AssistantMessage'
-import { messageText, UserMessage } from './UserMessage'
+import { messageAttachments, messageText, UserMessage } from './UserMessage'
 
 const STICK_PX = 80
 
@@ -12,12 +13,12 @@ const STICK_PX = 80
 export function MessageList({
   conversationId,
   messages,
-  pendingText,
+  pending,
   locked = false,
 }: {
   conversationId: string
   messages: Message[]
-  pendingText?: string
+  pending?: PendingMessage
   /** An answer is being generated: editing, regenerating and switching versions wait. */
   locked?: boolean
 }) {
@@ -30,7 +31,7 @@ export function MessageList({
     stuck.current = true
     const el = scroller.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [conversationId, pendingText, messages.length])
+  }, [conversationId, pending, messages.length])
 
   useEffect(() => {
     const el = scroller.current
@@ -56,12 +57,12 @@ export function MessageList({
       <div ref={content} className="mx-auto flex w-full max-w-[760px] flex-col gap-7 px-4 pt-8 pb-4 sm:px-6">
         {messages.map((m) =>
           m.role === 'user' ? (
-            <UserMessage key={m.id} text={messageText(m)} message={m} conversationId={conversationId} locked={locked || !!pendingText} />
+            <UserMessage key={m.id} text={messageText(m)} attachments={messageAttachments(m)} message={m} conversationId={conversationId} locked={locked || !!pending} />
           ) : m.role === 'assistant' ? (
-            <AssistantMessage key={m.id} message={m} conversationId={conversationId} locked={locked || !!pendingText} />
+            <AssistantMessage key={m.id} message={m} conversationId={conversationId} locked={locked || !!pending} />
           ) : null,
         )}
-        {pendingText && <UserMessage text={pendingText} sending />}
+        {pending && <UserMessage text={pending.text} attachments={pending.attachments} sending />}
       </div>
     </div>
   )
