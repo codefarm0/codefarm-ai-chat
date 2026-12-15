@@ -191,6 +191,25 @@ export function createConversation(
   return conversation
 }
 
+/** Removes a conversation with its messages and generations. */
+export function deleteConversation(db: Db, conversationId: string) {
+  db.conversations.delete(conversationId)
+  for (const [id, m] of db.messages) if (m.conversationId === conversationId) db.messages.delete(id)
+  for (const [id, g] of db.generations) if (g.conversationId === conversationId) db.generations.delete(id)
+}
+
+/** Temporary chats are deleted this long after their last activity (contract: Conversation). */
+export const TEMPORARY_TTL_MS = 24 * 60 * 60 * 1000
+
+/** The server runs this as a scheduled job. Returns the ids it removed. */
+export function purgeExpiredTemporary(db: Db, now = Date.now()): string[] {
+  const expired = [...db.conversations.values()].filter(
+    (c) => c.isTemporary && !c.activeGenerationId && now - Date.parse(c.updatedAt) >= TEMPORARY_TTL_MS,
+  )
+  for (const c of expired) deleteConversation(db, c.id)
+  return expired.map((c) => c.id)
+}
+
 export function touch(db: Db, conversationId: string) {
   const c = db.conversations.get(conversationId)
   if (c) c.updatedAt = now()

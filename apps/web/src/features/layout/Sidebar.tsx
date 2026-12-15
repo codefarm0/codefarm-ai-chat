@@ -1,13 +1,27 @@
-import { Plus, X } from 'lucide-react'
+import { Archive, Keyboard, LogOut, Plus, X } from 'lucide-react'
+import { useState } from 'react'
 import { Link, NavLink } from 'react-router'
 import { useConversations, useCurrentUser } from '@/api/queries'
 import { Logo } from '@/components/Logo'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { useSignOut } from '../auth/useSignOut'
+import { ConversationMenu } from '../conversations/ConversationMenu'
+import { ariaKeys, isMac } from '../shortcuts/shortcuts'
+import { useShortcutsStore } from '../shortcuts/store'
 import { groupConversations } from './groupConversations'
 import { RuntimeStatus } from './RuntimeStatus'
+import { SearchInput, SearchResults } from './SidebarSearch'
 
-function initials(name: string) {
+export function initials(name: string) {
   return name
     .split(/\s+/)
     .slice(0, 2)
@@ -15,13 +29,58 @@ function initials(name: string) {
     .join('')
 }
 
+function UserMenu({ onClose }: { onClose?: () => void }) {
+  const me = useCurrentUser()
+  const signOut = useSignOut()
+  const showHelp = useShortcutsStore((s) => s.setHelpOpen)
+  const name = me.data?.displayName ?? (me.isError ? 'Not signed in' : '…')
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Account: ${name}`}
+        className="flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 text-left hover:bg-surface data-[state=open]:bg-surface"
+      >
+        <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-[13px] font-semibold text-accent-foreground">
+          {me.data ? initials(me.data.displayName) : ''}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-sm font-medium" data-testid="current-user">
+            {name}
+          </span>
+          {me.data && <span className="truncate text-xs text-muted-foreground">{me.data.email}</span>}
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="top" className="w-[240px]">
+        <DropdownMenuLabel>Account</DropdownMenuLabel>
+        <DropdownMenuItem asChild>
+          <Link to="/archived" onClick={onClose}>
+            <Archive aria-hidden />
+            Archived chats
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => showHelp(true)}>
+          <Keyboard aria-hidden />
+          Keyboard shortcuts
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void signOut()}>
+          <LogOut aria-hidden />
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 export function Sidebar({ onClose }: { onClose?: () => void }) {
   const conversations = useConversations()
-  const me = useCurrentUser()
+  const [query, setQuery] = useState('')
   const groups = groupConversations(conversations.data?.items ?? [])
+  const mac = isMac()
+  const searching = query.trim().length > 0
 
   return (
-    <nav aria-label="Conversations" className="flex h-full w-[280px] flex-col gap-4 border-r border-border bg-sidebar px-3 py-4">
+    <nav aria-label="Conversations" className="flex h-full w-[280px] max-w-[85vw] flex-col gap-4 border-r border-border bg-sidebar px-3 py-4">
       <div className="flex items-center justify-between px-1.5">
         <Link to="/" className="flex items-center gap-2.5 rounded-lg text-foreground" onClick={onClose}>
           <Logo className="size-8 rounded-[9px]" />
@@ -42,63 +101,71 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
       <Link
         to="/"
         onClick={onClose}
-        className="flex h-11 items-center gap-2 rounded-xl bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
+        aria-keyshortcuts={ariaKeys('newChat', mac)}
+        className="flex h-11 items-center justify-between gap-2 rounded-xl bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
       >
-        <Plus className="size-[18px]" aria-hidden />
-        New chat
+        <span className="flex items-center gap-2">
+          <Plus className="size-[18px]" aria-hidden />
+          New chat
+        </span>
+        <kbd aria-hidden className="hidden font-sans text-xs font-medium opacity-85 md:inline">
+          {mac ? '⌘ K' : 'Ctrl K'}
+        </kbd>
       </Link>
 
+      <SearchInput value={query} onChange={setQuery} />
+
       <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1" data-testid="conversation-list">
-        {conversations.isLoading && <p className="px-2.5 text-sm text-muted-foreground">Loading chats…</p>}
-        {conversations.isError && (
-          <p role="alert" className="px-2.5 text-sm text-danger-foreground">
-            Couldn’t load chats.
-          </p>
+        {searching ? (
+          <SearchResults query={query} onNavigate={onClose} />
+        ) : (
+          <>
+            {conversations.isLoading && <p className="px-2.5 text-sm text-muted-foreground">Loading chats…</p>}
+            {conversations.isError && (
+              <p role="alert" className="px-2.5 text-sm text-danger-foreground">
+                Couldn’t load chats.
+              </p>
+            )}
+            {conversations.data && conversations.data.items.length === 0 && <p className="px-2.5 text-sm text-muted-foreground">No chats yet.</p>}
+            {groups.map((group) => (
+              <section key={group.label} aria-labelledby={`group-${group.label}`} className="flex flex-col gap-0.5">
+                <h2 id={`group-${group.label}`} className="px-2.5 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  {group.label}
+                </h2>
+                <ul className="flex flex-col gap-0.5">
+                  {group.items.map((c) => (
+                    <li key={c.id} className="group relative">
+                      <NavLink
+                        to={`/c/${c.id}`}
+                        onClick={onClose}
+                        className={({ isActive }) =>
+                          cn(
+                            'flex h-11 items-center rounded-[10px] pr-11 pl-2.5 text-sm text-foreground hover:bg-surface',
+                            isActive && 'bg-accent font-semibold text-accent-foreground hover:bg-accent',
+                          )
+                        }
+                      >
+                        <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                      </NavLink>
+                      <ConversationMenu
+                        conversation={c}
+                        className="absolute top-0 right-0 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </>
         )}
-        {conversations.data && conversations.data.items.length === 0 && (
-          <p className="px-2.5 text-sm text-muted-foreground">No chats yet.</p>
-        )}
-        {groups.map((group) => (
-          <section key={group.label} aria-labelledby={`group-${group.label}`} className="flex flex-col gap-0.5">
-            <h2 id={`group-${group.label}`} className="px-2.5 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              {group.label}
-            </h2>
-            <ul className="flex flex-col gap-0.5">
-              {group.items.map((c) => (
-                <li key={c.id}>
-                  <NavLink
-                    to={`/c/${c.id}`}
-                    onClick={onClose}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex h-11 items-center rounded-[10px] px-2.5 text-sm text-foreground hover:bg-surface',
-                        isActive && 'bg-accent font-semibold text-accent-foreground hover:bg-accent',
-                      )
-                    }
-                  >
-                    <span className="min-w-0 flex-1 truncate">{c.title}</span>
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
       </div>
 
-      <div className="flex flex-col gap-2.5 border-t border-border pt-3">
+      <div className="flex flex-col gap-2 border-t border-border pt-3">
         <div className="px-2.5">
           <RuntimeStatus />
         </div>
-        <div className="flex items-center gap-2.5 px-1.5">
-          <span
-            aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-[13px] font-semibold text-accent-foreground"
-          >
-            {me.data ? initials(me.data.displayName) : ''}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-sm font-medium" data-testid="current-user">
-            {me.data?.displayName ?? (me.isError ? 'Not signed in' : '…')}
-          </span>
+        <div className="flex items-center gap-1">
+          <UserMenu onClose={onClose} />
           <ThemeToggle />
         </div>
       </div>

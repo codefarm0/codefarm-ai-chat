@@ -8,7 +8,10 @@ import type {
   Conversation,
   ConversationPage,
   CreateConversationRequest,
+  ConversationSearchResult,
+  EditMessageRequest,
   ErrorCode,
+  FeedbackRequest,
   Generation,
   GenerationEvent,
   LoginRequest,
@@ -17,10 +20,25 @@ import type {
   RegisterRequest,
   SendMessageAccepted,
   SendMessageRequest,
+  SetActiveLeafRequest,
   UpdateConversationRequest,
 } from '@/api/types'
-import { activeThread, createConversation, createDb, insertMessage, touch, uuid, type Db } from './db'
+import {
+  activeThread,
+  createConversation,
+  createDb,
+  deepestLeaf,
+  deleteConversation,
+  insertMessage,
+  purgeExpiredTemporary,
+  touch,
+  uuid,
+  withSiblings,
+  type Db,
+} from './db'
+import { exportFileName, exportJson, exportMarkdown } from './export'
 import { toDb, type MockSnapshot } from './persist'
+import { matchConversation } from './search'
 import { getMockSettings, type ScenarioId } from './settings'
 import { SimulatorEngine } from './simulator/engine'
 import { modelUnavailable, scenarios } from './simulator/scenarios'
@@ -72,6 +90,7 @@ export interface MockBackend {
  */
 export function createMockBackend(options: { restore?: MockSnapshot } = {}): MockBackend {
   const db = options.restore ? toDb(options.restore) : createDb()
+  purgeExpiredTemporary(db)
   const engine = new SimulatorEngine(db, { delayScale: () => getMockSettings().delayScale })
   const connections: StreamConnection[] = []
 
@@ -135,6 +154,19 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
       if (!db.signedIn) return problem(401, 'UNAUTHENTICATED')
       return resolver(info)
     }) as R
+
+  /** 413 when the text can't fit the model's context window (or the toolbar forces it). */
+  function tooLarge(model: Model, text: string) {
+    const estimated = Math.ceil(text.length / 4)
+    const budget = model.contextWindow - RESERVED_OUTPUT_TOKENS
+    if (getMockSettings().scenario !== 'context_too_large' && estimated <= budget) return null
+    const shown = Math.max(estimated, Math.round(model.contextWindow * 1.1))
+    return problem(
+      413,
+      'CONTEXT_TOO_LARGE',
+      `This message is about ${formatK(shown)} tokens. ${model.id} can take ${formatK(model.contextWindow)}, so nothing was sent.`,
+    )
+  }
 
   /** Inserts an empty assistant message and a queued generation, then starts the simulator. */
   function startGeneration(c: Conversation, parentMessageId: string, model: Model): SendMessageAccepted {
@@ -222,6 +254,7 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
     http.get(
       `${BASE}/conversations`,
       authed(({ request }) => {
+        purgeExpiredTemporary(db)
         const url = new URL(request.url)
         const status = url.searchParams.get('status') ?? 'active'
         const limit = Math.min(Number(url.searchParams.get('limit') ?? 30), 100)
@@ -252,6 +285,25 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         return HttpResponse.json(conversation, { status: 201 })
       }),
     ),
+    // Registered before /conversations/:conversationId so "search" isn't read as an id.
+    http.get(
+      `${BASE}/conversations/search`,
+      authed(({ request }) => {
+        purgeExpiredTemporary(db)
+        const url = new URL(request.url)
+        const q = (url.searchParams.get('q') ?? '').trim()
+        if (q.length < 2) return problem(400, 'VALIDATION_FAILED', 'Type at least 2 characters.')
+        const limit = Math.min(Number(url.searchParams.get('limit') ?? 20) || 20, 50)
+        const messages = [...db.messages.values()]
+        const items = [...db.conversations.values()]
+          .filter((c) => !c.isTemporary)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .map((c) => matchConversation(c, messages.filter((m) => m.conversationId === c.id), q))
+          .filter((hit) => hit !== null)
+          .slice(0, limit)
+        return HttpResponse.json({ query: q, items } satisfies ConversationSearchResult)
+      }),
+    ),
     http.get(
       `${BASE}/conversations/:conversationId`,
       authed(({ params }) => {
@@ -265,8 +317,16 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         const c = db.conversations.get(params.conversationId as string)
         if (!c) return problem(404, 'NOT_FOUND')
         const body = (await request.json()) as UpdateConversationRequest
+        if (Object.keys(body).length === 0) return problem(400, 'VALIDATION_FAILED', 'Nothing to change.')
+        if (body.title !== undefined && !body.title.trim()) return problem(400, 'VALIDATION_FAILED', 'A chat needs a name.')
+        if (body.defaultModelId !== undefined) {
+          if (!db.models.some((m) => m.id === body.defaultModelId)) {
+            return problem(400, 'MODEL_NOT_FOUND', `No model called ${body.defaultModelId}.`)
+          }
+          c.defaultModelId = body.defaultModelId
+        }
         if (body.title !== undefined) {
-          c.title = body.title
+          c.title = body.title.trim()
           c.titleSource = 'user'
         }
         if (body.status !== undefined) c.status = body.status
@@ -282,13 +342,43 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         const c = db.conversations.get(id)
         if (!c) return problem(404, 'NOT_FOUND')
         if (c.activeGenerationId) engine.cancel(c.activeGenerationId)
-        db.conversations.delete(id)
-        for (const [mid, m] of db.messages) if (m.conversationId === id) db.messages.delete(mid)
+        deleteConversation(db, id)
         return new HttpResponse(null, { status: 204 })
       }),
     ),
 
+    http.get(
+      `${BASE}/conversations/:conversationId/export`,
+      authed(({ params, request }) => {
+        const c = db.conversations.get(params.conversationId as string)
+        if (!c) return problem(404, 'NOT_FOUND')
+        const format = new URL(request.url).searchParams.get('format') === 'json' ? 'json' : 'markdown'
+        const messages = activeThread(db, c.id)
+        const headers = { 'Content-Disposition': `attachment; filename="${exportFileName(c.title, format)}"` }
+        return format === 'json'
+          ? HttpResponse.json(exportJson(c, messages), { headers })
+          : new HttpResponse(exportMarkdown(c, messages), {
+              headers: { ...headers, 'Content-Type': 'text/markdown; charset=utf-8' },
+            })
+      }),
+    ),
+
     // ---------- Messages ----------
+    http.put(
+      `${BASE}/conversations/:conversationId/active-leaf`,
+      authed(async ({ params, request }) => {
+        const c = db.conversations.get(params.conversationId as string)
+        if (!c) return problem(404, 'NOT_FOUND')
+        const body = (await request.json()) as SetActiveLeafRequest
+        const message = db.messages.get(body.messageId)
+        if (!message || message.conversationId !== c.id) {
+          return problem(400, 'VALIDATION_FAILED', 'That message is not in this chat.')
+        }
+        if (c.activeGenerationId) return problem(409, 'GENERATION_ACTIVE')
+        c.activeLeafMessageId = deepestLeaf(db, message.id)
+        return HttpResponse.json({ conversationId: c.id, activeLeafMessageId: c.activeLeafMessageId, messages: activeThread(db, c.id) })
+      }),
+    ),
     http.get(
       `${BASE}/conversations/:conversationId/messages`,
       authed(({ params }) => {
@@ -317,17 +407,8 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         const model = db.models.find((m) => m.id === (body.modelId ?? c.defaultModelId))
         if (!model) return problem(400, 'MODEL_NOT_FOUND')
 
-        const settings = getMockSettings()
-        const estimated = Math.ceil(body.text.length / 4)
-        const budget = model.contextWindow - RESERVED_OUTPUT_TOKENS
-        if (settings.scenario === 'context_too_large' || estimated > budget) {
-          const shown = Math.max(estimated, Math.round(model.contextWindow * 1.1))
-          return problem(
-            413,
-            'CONTEXT_TOO_LARGE',
-            `This message is about ${formatK(shown)} tokens. ${model.id} can take ${formatK(model.contextWindow)}, so nothing was sent.`,
-          )
-        }
+        const large = tooLarge(model, body.text)
+        if (large) return large
 
         const parentMessageId = body.parentMessageId ?? c.activeLeafMessageId ?? null
         const user = insertMessage(db, {
@@ -366,6 +447,54 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         if (!model) return problem(400, 'MODEL_NOT_FOUND')
 
         return HttpResponse.json(startGeneration(c, message.parentMessageId, model), { status: 202 })
+      }),
+    ),
+
+    http.post(
+      `${BASE}/messages/:messageId/edit`,
+      authed(async ({ params, request }) => {
+        const original = db.messages.get(params.messageId as string)
+        if (!original) return problem(404, 'NOT_FOUND')
+        const body = (await request.json()) as EditMessageRequest
+
+        const previous = db.sends.get(body.clientMessageId)
+        if (previous) return HttpResponse.json(previous, { status: 202 })
+
+        if (original.role !== 'user') return problem(400, 'VALIDATION_FAILED', 'Only your own messages can be edited.')
+        if (!body.text?.trim()) return problem(400, 'VALIDATION_FAILED', 'Message is empty.')
+        const c = db.conversations.get(original.conversationId)
+        if (!c) return problem(404, 'NOT_FOUND')
+        if (c.activeGenerationId) return problem(409, 'GENERATION_ACTIVE')
+
+        const model = db.models.find((m) => m.id === (body.modelId ?? c.defaultModelId))
+        if (!model) return problem(400, 'MODEL_NOT_FOUND')
+        const large = tooLarge(model, body.text)
+        if (large) return large
+
+        const edited = insertMessage(db, {
+          conversationId: c.id,
+          parentMessageId: original.parentMessageId,
+          role: 'user',
+          content: [{ type: 'text', text: body.text }],
+          status: 'complete',
+        })
+        const accepted = startGeneration(c, edited.id, model)
+        db.sends.set(body.clientMessageId, accepted)
+        return HttpResponse.json(accepted, { status: 202 })
+      }),
+    ),
+    http.put(
+      `${BASE}/messages/:messageId/feedback`,
+      authed(async ({ params, request }) => {
+        const message = db.messages.get(params.messageId as string)
+        if (!message) return problem(404, 'NOT_FOUND')
+        if (message.role !== 'assistant') return problem(400, 'VALIDATION_FAILED', 'Only answers take feedback.')
+        const body = (await request.json()) as FeedbackRequest
+        if (body.rating !== null && body.rating !== 'up' && body.rating !== 'down') {
+          return problem(400, 'VALIDATION_FAILED', 'Rating must be up, down or null.')
+        }
+        message.feedback = body.rating
+        return HttpResponse.json(withSiblings(db, message))
       }),
     ),
 

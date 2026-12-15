@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { Message } from '@/api/types'
 import { AssistantMessage } from './AssistantMessage'
-import { UserMessage } from './UserMessage'
+import { messageText, UserMessage } from './UserMessage'
 
 const STICK_PX = 80
 
@@ -13,10 +13,13 @@ export function MessageList({
   conversationId,
   messages,
   pendingText,
+  locked = false,
 }: {
   conversationId: string
   messages: Message[]
   pendingText?: string
+  /** An answer is being generated: editing, regenerating and switching versions wait. */
+  locked?: boolean
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -53,9 +56,9 @@ export function MessageList({
       <div ref={content} className="mx-auto flex w-full max-w-[760px] flex-col gap-7 px-4 pt-8 pb-4 sm:px-6">
         {messages.map((m) =>
           m.role === 'user' ? (
-            <UserMessage key={m.id} text={m.content.map((p) => (p.type === 'text' ? p.text : '')).join('')} />
+            <UserMessage key={m.id} text={messageText(m)} message={m} conversationId={conversationId} locked={locked || !!pendingText} />
           ) : m.role === 'assistant' ? (
-            <AssistantMessage key={m.id} message={m} conversationId={conversationId} />
+            <AssistantMessage key={m.id} message={m} conversationId={conversationId} locked={locked || !!pendingText} />
           ) : null,
         )}
         {pendingText && <UserMessage text={pendingText} sending />}

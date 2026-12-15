@@ -2,6 +2,7 @@ import { ArrowUp } from 'lucide-react'
 import { useEffect, useRef, type FormEvent, type KeyboardEvent } from 'react'
 import { cn } from '@/lib/utils'
 import { useComposerStore } from '@/stores/composer'
+import { COMPOSER_ID } from '../shortcuts/store'
 
 const MAX_HEIGHT = 200
 
@@ -43,6 +44,12 @@ export function Composer({
     ref.current?.focus()
   }, [draftKey])
 
+  // Stop is replaced by Send when the answer ends. If Stop had focus, keep the keyboard user
+  // in the message box instead of losing focus to the page.
+  useEffect(() => {
+    if (!busy && (document.activeElement === document.body || document.activeElement === null)) ref.current?.focus()
+  }, [busy])
+
   const canSend = text.trim().length > 0 && !busy && !sending
 
   function submit(e?: FormEvent) {
@@ -70,6 +77,7 @@ export function Composer({
         <label className="block">
           <span className="sr-only">Message Codefarm AI</span>
           <textarea
+            id={COMPOSER_ID}
             ref={ref}
             rows={large ? 3 : 2}
             value={text}
@@ -97,6 +105,7 @@ export function Composer({
               type="button"
               onClick={onStop}
               aria-label="Stop generating"
+              aria-keyshortcuts="Escape"
               className="flex h-11 items-center gap-2 rounded-full bg-foreground px-4 text-[13px] font-medium text-background hover:opacity-90"
             >
               <span aria-hidden className="size-3 rounded-[3px] bg-background" />

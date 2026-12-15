@@ -101,6 +101,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Full-text search over the user's conversation titles and messages
+         * @description Searches every message in the conversation tree, not only the active branch, plus the
+         *     title. Temporary chats are left out. Results are ordered by most recently updated.
+         */
+        get: operations["searchConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{conversationId}": {
         parameters: {
             query?: never;
@@ -117,6 +138,50 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["updateConversation"];
+        trace?: never;
+    };
+    "/conversations/{conversationId}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /** Download the active thread as Markdown or JSON */
+        get: operations["exportConversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{conversationId}/active-leaf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch branch
+         * @description `messageId` can be any message in the conversation, usually a sibling picked in a
+         *     version switcher. The active leaf becomes its deepest descendant, following the newest
+         *     child at each level, so switching to an earlier version shows that version's own
+         *     follow-ups. The choice is stored, so it survives a refresh.
+         */
+        put: operations["setActiveLeaf"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/conversations/{conversationId}/messages": {
@@ -163,6 +228,50 @@ export interface paths {
          *     a failed, stopped or interrupted answer (F1), and for Regenerate (F2).
          */
         post: operations["regenerateMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/messages/{messageId}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send an edited version of a user message
+         * @description `messageId` is a user message. Inserts the new text as its sibling (same parent), then
+         *     an empty assistant reply and a queued generation, and makes that reply the active leaf.
+         *     The original message and everything after it stay reachable as the earlier version.
+         *     A repeated `clientMessageId` returns the original result with 202.
+         */
+        post: operations["editMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/messages/{messageId}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Thumbs up or down on an answer, or clear it with null */
+        put: operations["setMessageFeedback"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -352,6 +461,10 @@ export interface components {
         };
         /** @enum {string} */
         ConversationStatus: "active" | "archived";
+        /**
+         * @description A temporary chat (`isTemporary`) is left out of the list and search, never creates
+         *     memories, and is deleted 24 hours after its last activity.
+         */
         Conversation: {
             /** Format: uuid */
             id: string;
@@ -396,6 +509,35 @@ export interface components {
             status?: components["schemas"]["ConversationStatus"];
             /** Format: uuid */
             projectId?: string | null;
+            /** @description Model for the next answers. Unknown ids fail with `MODEL_NOT_FOUND`. */
+            defaultModelId?: string;
+        };
+        ConversationSearchHit: {
+            conversation: components["schemas"]["Conversation"];
+            /** @description Plain text around the first match, at most about 160 characters */
+            snippet: string;
+            /**
+             * Format: uuid
+             * @description The message that matched, or null when only the title matched
+             */
+            messageId: string | null;
+        };
+        ConversationSearchResult: {
+            query: string;
+            items: components["schemas"]["ConversationSearchHit"][];
+        };
+        ConversationExport: {
+            /** @constant */
+            version: 1;
+            /** Format: date-time */
+            exportedAt: string;
+            conversation: components["schemas"]["Conversation"];
+            /** @description The active thread, root first */
+            messages: components["schemas"]["Message"][];
+        };
+        SetActiveLeafRequest: {
+            /** Format: uuid */
+            messageId: string;
         };
         /** @enum {string} */
         MessageRole: "user" | "assistant";
@@ -500,6 +642,17 @@ export interface components {
             parentMessageId?: string | null;
             /** @description Defaults to the conversation model */
             modelId?: string;
+        };
+        EditMessageRequest: {
+            /** Format: uuid */
+            clientMessageId: string;
+            text: string;
+            /** @description Defaults to the conversation model */
+            modelId?: string;
+        };
+        FeedbackRequest: {
+            /** @enum {string|null} */
+            rating: "up" | "down" | null;
         };
         RegenerateRequest: {
             /** @description Defaults to the model of the message being regenerated */
@@ -870,6 +1023,31 @@ export interface operations {
             400: components["responses"]["Problem"];
         };
     };
+    searchConversations: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching conversations, each with a snippet around the first match */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationSearchResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+        };
+    };
     getConversation: {
         parameters: {
             query?: never;
@@ -939,6 +1117,78 @@ export interface operations {
                 };
             };
             404: components["responses"]["Problem"];
+        };
+    };
+    exportConversation: {
+        parameters: {
+            query?: {
+                format?: "markdown" | "json";
+            };
+            header?: never;
+            path: {
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The export. `Content-Disposition` names a file. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
+                    "application/json": components["schemas"]["ConversationExport"];
+                };
+            };
+            404: components["responses"]["Problem"];
+        };
+    };
+    setActiveLeaf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetActiveLeafRequest"];
+            };
+        };
+        responses: {
+            /** @description The new active thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageThread"];
+                };
+            };
+            /** @description The message is not in this conversation (`VALIDATION_FAILED`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            /** @description A generation is active in this conversation (`GENERATION_ACTIVE`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     getActiveThread: {
@@ -1053,6 +1303,96 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+        };
+    };
+    editMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted, generation queued. `userMessageId` is the new version. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendMessageAccepted"];
+                };
+            };
+            /** @description Empty text, or the message is not a user message (`VALIDATION_FAILED`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            /** @description A generation is already active in this conversation (`GENERATION_ACTIVE`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The message does not fit the model's context window (`CONTEXT_TOO_LARGE`) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    setMessageFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description The message with its new feedback */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description The message is not an assistant message (`VALIDATION_FAILED`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            404: components["responses"]["Problem"];
         };
     };
     getGeneration: {

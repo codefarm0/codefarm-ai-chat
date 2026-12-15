@@ -1,14 +1,25 @@
 /**
- * Chat actions shared by the page, the composer and each answer: send, stop, retry, approve.
- * Every action that starts a generation subscribes to its stream right away, and refreshes
- * the thread and the sidebar when the stream ends, so REST becomes the source of truth.
+ * Chat actions shared by the page, the composer and each message: send, edit, stop, retry,
+ * switch version, feedback, approve. Every action that starts a generation subscribes to its
+ * stream right away, and refreshes the thread and the sidebar when the stream ends, so REST
+ * becomes the source of truth.
  */
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError } from '@/api/client'
-import { cancelGeneration, createConversation, decideToolExecution, regenerateMessage, sendMessage } from '@/api/mutations'
+import {
+  cancelGeneration,
+  createConversation,
+  decideToolExecution,
+  editMessage,
+  regenerateMessage,
+  sendMessage,
+  setActiveLeaf,
+  setFeedback,
+} from '@/api/mutations'
 import { queryKeys, threadQuery } from '@/api/queries'
+import type { Conversation, FeedbackRating, MessageThread } from '@/api/types'
 import { NEW_CHAT, useComposerStore, type SendError } from '@/stores/composer'
 import { startStream } from '@/stores/streams'
 
@@ -24,8 +35,8 @@ export function useChatActions() {
   const refresh = useCallback(
     async (conversationId: string, generationId?: string) => {
       if (generationId) void queryClient.invalidateQueries({ queryKey: queryKeys.generation(generationId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.conversations() })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.conversation(conversationId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allConversations })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.conversation(conversationId), exact: true })
       // A load that started before this change (for example the empty thread of a chat that
       // was just created) would otherwise be reused, and the new messages would be missing.
       await queryClient.cancelQueries({ queryKey: queryKeys.thread(conversationId), exact: true })
@@ -48,9 +59,12 @@ export function useChatActions() {
       let id = conversationId
       try {
         if (!id) {
-          const created = await createConversation()
+          const { modelId, temporary } = store.newChat
+          const created = await createConversation({ ...(modelId ? { modelId } : {}), isTemporary: temporary })
           id = created.id
           queryClient.setQueryData(queryKeys.conversation(id), created)
+          // The next new chat starts as a normal one again.
+          store.setNewChat({ temporary: false })
           void navigate(`/c/${id}`)
         }
         store.setPending(id, text)
@@ -69,19 +83,63 @@ export function useChatActions() {
     [follow, navigate, queryClient, refresh],
   )
 
-  /** Retry or regenerate an answer: a new sibling answer to the same user message. */
-  const retry = useCallback(
-    async (conversationId: string, assistantMessageId: string) => {
-      const accepted = await regenerateMessage(assistantMessageId)
+  /** Sends an edited version of a user message. Throws so the edit box can show the error. */
+  const edit = useCallback(
+    async (conversationId: string, userMessageId: string, text: string) => {
+      const accepted = await editMessage(userMessageId, text, crypto.randomUUID())
       follow(conversationId, accepted.generationId)
       await refresh(conversationId)
     },
     [follow, refresh],
   )
 
+  /**
+   * Retry or regenerate an answer: a new sibling answer to the same user message, with the
+   * model currently chosen for the conversation.
+   */
+  const retry = useCallback(
+    async (conversationId: string, assistantMessageId: string) => {
+      const modelId = queryClient.getQueryData<Conversation>(queryKeys.conversation(conversationId))?.defaultModelId
+      const accepted = await regenerateMessage(assistantMessageId, modelId)
+      follow(conversationId, accepted.generationId)
+      await refresh(conversationId)
+    },
+    [follow, queryClient, refresh],
+  )
+
+  /** Shows another version of a message. The server stores the choice, so it survives a refresh. */
+  const switchVersion = useCallback(
+    async (conversationId: string, messageId: string) => {
+      const thread = await setActiveLeaf(conversationId, messageId)
+      queryClient.setQueryData(queryKeys.thread(conversationId), thread)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.conversation(conversationId), exact: true })
+    },
+    [queryClient],
+  )
+
+  /** Optimistic: the thumb changes at once and goes back if the server refuses. */
+  const rate = useCallback(
+    async (conversationId: string, messageId: string, rating: FeedbackRating | null) => {
+      const key = queryKeys.thread(conversationId)
+      const setRating = (value: FeedbackRating | null) =>
+        queryClient.setQueryData<MessageThread>(key, (t) =>
+          t && { ...t, messages: t.messages.map((m) => (m.id === messageId ? { ...m, feedback: value } : m)) },
+        )
+      const before = queryClient.getQueryData<MessageThread>(key)?.messages.find((m) => m.id === messageId)?.feedback ?? null
+      setRating(rating)
+      try {
+        await setFeedback(messageId, rating)
+      } catch (e) {
+        setRating(before)
+        throw e
+      }
+    },
+    [queryClient],
+  )
+
   const stop = useCallback((generationId: string) => cancelGeneration(generationId), [])
 
   const decide = useCallback((executionId: string, approve: boolean) => decideToolExecution(executionId, approve), [])
 
-  return { send, retry, stop, decide, follow }
+  return { send, edit, retry, switchVersion, rate, stop, decide, follow }
 }

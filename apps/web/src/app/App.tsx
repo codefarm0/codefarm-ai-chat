@@ -1,25 +1,41 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense, useState } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { ApiError } from '@/api/client'
+import { queryKeys } from '@/api/queries'
+import { Toaster } from '@/components/Toaster'
+import { ArchivedPage } from '@/features/conversations/ArchivedPage'
+import { LoginPage, RegisterPage } from '@/features/auth/AuthPages'
 import { ChatPage } from '@/features/chat/ChatPage'
 import { AppLayout } from '@/features/layout/AppLayout'
 
 const DevToolbar = lazy(() => import('@/mocks/DevToolbar').then((m) => ({ default: m.DevToolbar })))
 
 const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
+  { path: '/register', element: <RegisterPage /> },
   {
     element: <AppLayout />,
     children: [
       { path: '/', element: <ChatPage /> },
       { path: '/c/:conversationId', element: <ChatPage /> },
+      { path: '/archived', element: <ArchivedPage /> },
       { path: '*', element: <ChatPage /> },
     ],
   },
 ])
 
 function makeQueryClient() {
-  return new QueryClient({
+  const client: QueryClient = new QueryClient({
+    queryCache: new QueryCache({
+      // A session that expires mid-use: re-check who is signed in, and the layout sends
+      // the user to the sign-in screen.
+      onError(error, query) {
+        if (error instanceof ApiError && error.status === 401 && query.queryKey !== queryKeys.me) {
+          void client.invalidateQueries({ queryKey: queryKeys.me, exact: true })
+        }
+      },
+    }),
     defaultOptions: {
       queries: {
         // Don't retry client errors such as 401 or 404.
@@ -28,6 +44,7 @@ function makeQueryClient() {
       },
     },
   })
+  return client
 }
 
 export function App({ mock }: { mock: boolean }) {
@@ -35,6 +52,7 @@ export function App({ mock }: { mock: boolean }) {
   return (
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <Toaster />
       {mock && (
         <Suspense fallback={null}>
           <DevToolbar />

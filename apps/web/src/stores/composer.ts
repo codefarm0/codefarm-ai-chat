@@ -12,7 +12,15 @@ export interface SendError {
   message: string
 }
 
+/** Choices on the welcome screen, applied when the first message creates the chat. */
+export interface NewChatOptions {
+  modelId?: string
+  temporary: boolean
+}
+
 interface ComposerState {
+  newChat: NewChatOptions
+  setNewChat: (patch: Partial<NewChatOptions>) => void
   drafts: Record<string, string>
   errors: Record<string, SendError | undefined>
   /** Text being sent, shown as the user's message until the thread reloads with it. */
@@ -23,6 +31,8 @@ interface ComposerState {
 }
 
 export const useComposerStore = create<ComposerState>()((set) => ({
+  newChat: { temporary: false },
+  setNewChat: (patch) => set((s) => ({ newChat: { ...s.newChat, ...patch } })),
   drafts: {},
   errors: {},
   pending: {},

@@ -18,8 +18,8 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 |---|---|---|---|
 | ✅ | F0 Web foundation and API contract | Running web app with tokens, typed client, mock backend | [Doc](milestones/F0-web-foundation.md). 33 unit/contract + 10 e2e tests. ADR 015 |
 | ✅ | F1 Chat core | Main chat screen streams from the simulator | [Doc](milestones/F1-chat-core.md). 54 unit/contract + 20 e2e tests. ADR 016 |
-| ⬜ | F2 Chat experience | Search, rename, branches, model picker, auth screens, mobile | Next |
-| ⬜ | F3 Knowledge and tools UI | Projects, documents, citations, tools, Under the hood | |
+| ✅ | F2 Chat experience | Search, rename, branches, model picker, auth screens, mobile | [Doc](milestones/F2-chat-experience.md). 87 unit/contract + 59 e2e tests. ADR 017 |
+| ⬜ | F3 Knowledge and tools UI | Projects, documents, citations, tools, Under the hood | Next |
 | ⬜ | F4 Personalisation UI | Settings, memory, assistants | |
 
 ## Phase C: Backend, replacing the mock feature by feature
@@ -40,9 +40,28 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: F2 Chat experience
+## Current milestone: F3 Knowledge and tools UI
 
-Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#milestone-f2-chat-experience). Checklist to be written when F2 starts.
+Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#milestone-f3-knowledge-and-tools-ui). Checklist to be written when F3 starts.
+
+<details>
+<summary>F2 checklist (done)</summary>
+
+- [x] Contract first: search, export, active leaf, edit, feedback, `defaultModelId` on PATCH, temporary-chat rule (ADR 017), with contract tests
+- [x] Mock: search across branches with snippets, Markdown and JSON export, branch switching to the deepest leaf, edit, feedback, temporary purge
+- [x] Sidebar search with highlighted snippets; per-chat menu: rename, archive (with Undo), export, delete with confirmation
+- [x] Archived chats page with Restore
+- [x] Edit a message and regenerate an answer as new versions, with version switchers that survive a refresh, locked while generating
+- [x] Model picker (desktop chip, phone subtitle) for new and existing chats; regenerate uses the chosen model
+- [x] Reasoning panel as a disclosure, open while thinking; thumbs feedback with rollback
+- [x] Temporary chat toggle, banner, hidden from list and search
+- [x] Sign-in and registration screens, auth guard with safe `next`, sign-out that clears cached data
+- [x] Phone layout: modal drawer with focus trap and return, model under the title
+- [x] Keyboard shortcuts (`⌘K`, `Esc`, `Shift+Esc`, `Alt+↑/↓`, `/`, `?`) and a shortcuts dialog
+- [x] Playwright at desktop and phone, including keyboard-only journeys and failure paths
+- [x] Milestone doc `milestones/F2-chat-experience.md`
+
+</details>
 
 <details>
 <summary>F1 checklist (done)</summary>
@@ -83,3 +102,5 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-11-11 | Pinned TypeScript 5.9: TS 7 is not yet supported by openapi-typescript or typescript-eslint |
 | 2026-12-01 | F1 done. Retry needed `POST /messages/{id}/regenerate` early: added to the contract first (ADR 016) |
 | 2026-12-01 | Repeated e2e runs found a race: TanStack Query reused a thread load that started before the send. Fixed by cancelling it before refetching |
+| 2026-12-13 | F2 done. Pulled search, export, branch switching, edit and feedback into the contract early (ADR 017). Adopted Radix for menus and dialogs |
+| 2026-12-13 | Keyboard and phone runs found six focus and timing bugs that desktop mouse tests missed, including a stale closure in the shortcut handler and the drawer closing on a toast tap (Radix decides "outside" at the click on touch) |
