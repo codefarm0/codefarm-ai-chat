@@ -1,0 +1,39 @@
+package in.codefarm.ai.conversation;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** What the assistant module may do with a chat. */
+public interface Conversations {
+
+    /**
+     * Finds the user's chat and locks it until the transaction ends, so that two sends can't both
+     * see it as free. Throws {@code NOT_FOUND} for a chat that doesn't exist or isn't theirs.
+     */
+    OpenConversation lock(UUID userId, UUID conversationId);
+
+    /** The result of an earlier send with the same client id. */
+    Optional<Turn> findTurn(UUID conversationId, UUID clientMessageId);
+
+    /** Adds a user message and the empty answer below it, and makes that answer the active leaf. */
+    Turn addTurn(OpenConversation conversation, NewTurn turn);
+
+    /** From the first message down to this one. */
+    List<HistoryMessage> history(UUID messageId);
+
+    void updateAnswer(UUID messageId, List<ContentPart> content, MessageStatus status);
+
+    /** Changes only the status, and keeps whatever was saved of the answer. */
+    void endAnswer(UUID messageId, MessageStatus status);
+
+    /** @param answering true while an answer is being written */
+    record OpenConversation(UUID id, String defaultModelId, UUID activeLeafMessageId, boolean answering) {}
+
+    /** @param parentMessageId null to continue from the active leaf */
+    record NewTurn(UUID clientMessageId, UUID parentMessageId, String text, String modelId, UUID generationId) {}
+
+    record Turn(UUID userMessageId, UUID assistantMessageId, UUID generationId) {}
+
+    record HistoryMessage(MessageRole role, String text) {}
+}

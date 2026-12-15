@@ -14,6 +14,10 @@ spring:
     hikari:
       # Fail fast when Postgres is down, instead of holding the request for 30 seconds.
       connection-timeout: 3000
+  session:
+    jdbc:
+      # Flyway creates the tables.
+      initialize-schema: never
 
 server:
   # This machine only.

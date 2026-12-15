@@ -27,8 +27,8 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | | Milestone | Outcome | Notes |
 |---|---|---|---|
 | ✅ | 0 Foundation | Compose, Spring Boot skeleton, contract tests, health | [Doc](milestones/M0-foundation.md). 24 backend + 166 web + 140 e2e tests. ADRs 001–004, 020 |
-| ⬜ | 1 Accounts and conversations | Login, persisted chats, stubbed reply that streams | Next |
-| ⬜ | 2 Streaming assistant | Real Ollama answers, resumable SSE, stop | |
+| ✅ | 1 Accounts and conversations | Login, persisted chats, stubbed reply that streams | [Doc](milestones/M1-accounts-and-conversations.md). 54 backend + 172 web + 140 mock e2e + 12 real e2e tests. ADRs 008, 009, 011 |
+| ⬜ | 2 Streaming assistant | Real Ollama answers, stop, retry, one answer at a time | Next |
 | ⬜ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | |
 | ⬜ | 4 Branching and model controls | Edit/regenerate siblings, model picker, reasoning | |
 | ⬜ | 5 Context engine | Budgets, summaries, context manifest | |
@@ -40,9 +40,24 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 1 Accounts and conversations
+## Current milestone: 2 Streaming assistant
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>1 Accounts and conversations checklist (done)</summary>
+
+- [x] Register, sign in, sign out; sessions in Postgres; CSRF; Argon2id
+- [x] Message tree with active leaf and versions, read with one recursive query
+- [x] `POST` message: idempotent, one answer at a time, refused sends save nothing
+- [x] Numbered events over SSE, resumable with `lastEventId`; final save before the last event
+- [x] Answers cut off by a restart become `interrupted`
+- [x] `GET /models` from a seeded catalog, `qwen2.5:7b` as default
+- [x] A second user gets 404 on every endpoint with an id
+- [x] `auth` and `chat` real in `pnpm dev:hybrid`; browser tests against Spring Boot (`pnpm e2e:real`)
+- [x] ADRs 008, 009, 011; milestone doc `milestones/M1-accounts-and-conversations.md`
+
+</details>
 
 <details>
 <summary>0 Foundation checklist (done)</summary>
@@ -160,3 +175,6 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-15 | Milestone 0 done. Spring Boot serves `/health`, and the web app can use it while the rest stays mocked (ADR 020). Streaming of the stubbed reply moved from Milestone 2 to 1, because the finished UI needs it |
 | 2026-12-15 | Benchmark: `qwen2.5:7b` replaces `llama3.1:8b` as the planned default. `llama3.1:8b` calls a tool even for "Thanks"; `deepseek-r1` doesn't use tools at all |
 | 2026-12-15 | Renamed `apps/web` to `codefarm-ai-frontend` and `apps/api` to `codefarm-ai-backend`, so that each is recognisable when opened alone. The API contract stays shared in `docs/api/` |
+| 2026-12-15 | Milestone 1 done. Accounts, chats and streaming are real in `pnpm dev:hybrid`; replies are stubbed. Startup recovery came forward from Milestone 2, because a restart would otherwise block a chat forever |
+| 2026-12-15 | `regenerate` moves from Milestone 4 to 2: Milestone 2 promises Retry, and Retry uses it |
+| 2026-12-15 | Using the real app showed that a failed Stop was silent. Fixed in the web app |

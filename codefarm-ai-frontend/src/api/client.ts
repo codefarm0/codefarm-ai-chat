@@ -27,15 +27,38 @@ function readCookie(name: string): string | undefined {
   return match ? decodeURIComponent(match[1] ?? '') : undefined
 }
 
+const CSRF_HEADER = 'X-XSRF-TOKEN'
+
 /** Spring Security's cookie-based CSRF: echo XSRF-TOKEN as a header on writes. */
 const csrf: Middleware = {
   onRequest({ request }) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       const token = readCookie('XSRF-TOKEN')
-      if (token) request.headers.set('X-XSRF-TOKEN', token)
+      if (token) request.headers.set(CSRF_HEADER, token)
     }
     return request
   },
+}
+
+/**
+ * A write sent before the server has set the token cookie is refused, but the refusal sets it.
+ * Happens when the cookie was cleared, or when the first request of a visit is a write.
+ */
+async function fetchWithCsrfRetry(request: Request): Promise<Response> {
+  const isRead = request.method === 'GET' || request.method === 'HEAD'
+  if (isRead || request.headers.has(CSRF_HEADER)) return globalThis.fetch(request)
+
+  // Read the body once and send it twice. Cloning would turn it into a stream.
+  const body = await request.arrayBuffer()
+  const send = (headers: Headers) =>
+    globalThis.fetch(new Request(request, { headers, ...(body.byteLength > 0 ? { body } : {}) }))
+
+  const response = await send(request.headers)
+  const token = readCookie('XSRF-TOKEN')
+  if (response.status !== 403 || !token) return response
+  const headers = new Headers(request.headers)
+  headers.set(CSRF_HEADER, token)
+  return send(headers)
 }
 
 export const api = createClient<paths>({
@@ -44,7 +67,7 @@ export const api = createClient<paths>({
   credentials: 'same-origin',
   // Resolve fetch per call: openapi-fetch otherwise captures it at import time,
   // before test interceptors (msw/node) are installed.
-  fetch: (request) => globalThis.fetch(request),
+  fetch: fetchWithCsrfRetry,
 })
 api.use(csrf)
 

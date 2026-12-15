@@ -241,17 +241,12 @@ Domain code is imperative and uses plain Java records. Reactor types do not appe
 
 ```java
 public interface LLMGateway {
-    StreamHandle stream(LLMRequest request, Consumer<LLMEvent> onEvent);
-    LLMResponse generate(LLMRequest request);
-    List<RuntimeModel> installedModels();
+    // Blocks until the answer ends and throws if it fails. Interrupt the thread to cancel it.
+    void stream(LLMRequest request, Consumer<LLMEvent> onEvent);
 }
 
-public interface StreamHandle {
-    void cancel();
-}
-
-public sealed interface LLMEvent
-        permits ContentDelta, ThinkingDelta, ToolCallsRequested, UsageReported, Finished, Failed {}
+// Finished carries the token counts. Milestone 8 adds ToolCallsRequested.
+public sealed interface LLMEvent permits ContentDelta, ThinkingDelta, Finished {}
 
 public interface ContextBuilder {
     AssembledContext build(ContextRequest request);
@@ -277,13 +272,14 @@ public interface ObjectStorage {
 
 ## 7. Data model
 
-Migrations are the final schema. This section defines the shape. All IDs are UUIDs and all timestamps are `timestamptz`.
+Migrations are the final schema. This section defines the shape. A column is added by the milestone that first uses it, and status values are stored in upper case. All IDs are UUIDs and all timestamps are `timestamptz`.
 
 ### Identity
 
 ```text
-users          id, email (unique), password_hash, display_name, role, status,
+users          id, email (unique, lower case), password_hash, display_name, role,
                created_at, updated_at
+               Sessions are in Spring Session's own two tables
 user_settings  user_id (pk), custom_instructions, default_model_id,
                memory_enabled, updated_at
 ```
@@ -646,7 +642,7 @@ The browser talks only to the Spring Boot API. All endpoints are under `/api/v1`
 | GET | `/conversations/{id}/messages` | Active thread, with sibling information | 1 |
 | PUT | `/conversations/{id}/active-leaf` | Switch branch | 4 |
 | POST | `/conversations/{id}/messages` | Send a message and start a generation (202) | 1 |
-| POST | `/messages/{id}/regenerate` | New assistant sibling (202) | 4 |
+| POST | `/messages/{id}/regenerate` | New assistant sibling (202), used by Retry | 2 |
 | POST | `/messages/{id}/edit` | New user sibling and generation (202) | 4 |
 | PUT | `/messages/{id}/feedback` | Thumbs up or down | 4 |
 | GET | `/generations/{id}` | Status and metadata | 1 |
@@ -991,6 +987,7 @@ In Phase C, each milestone's UI work already exists. Its frontend scope becomes:
 - Conversation and message-tree schema.
 - `POST` message with `clientMessageId`, and a `FakeLLMGateway` reply.
 - Streaming for the stubbed reply: generation rows, the numbered event buffer, and the SSE endpoint with `lastEventId` replay. The finished web app follows every answer over SSE, so it can't work without this.
+- Startup recovery: an answer cut off by a restart becomes `interrupted`. Without it, its chat would stay busy forever.
 - `GET /models` from a seeded catalog.
 - Switch the web app's `auth` and `chat` features to the real API (`VITE_API_REAL`).
 
@@ -1011,7 +1008,8 @@ In Phase C, each milestone's UI work already exists. Its frontend scope becomes:
 
 **Scope**
 - `LLMGateway`, Ollama adapter, model catalog checked against what Ollama has installed.
-- Generation lifecycle on top of Milestone 1's buffer and SSE: cancel, timings, startup recovery.
+- Generation lifecycle on top of Milestone 1's buffer and SSE: cancel, and Retry through `regenerate`.
+- Deltas batched every 30 to 50 ms.
 - Inference scheduler with one interactive permit.
 - Streaming store, Markdown and code rendering with the safety rules.
 - Error handling for an unavailable model or missing model.
