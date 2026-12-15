@@ -35,17 +35,18 @@ pnpm api:dev             # Spring Boot on http://localhost:8090, leave it runnin
 pnpm dev:hybrid          # in a second terminal: finished features real, the rest mocked
 ```
 
-Check it with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops Postgres and keeps its data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
+Create an account in the app, and your chats are saved in Postgres. Answers are stubbed until Milestone 2. Check the server with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops Postgres and keeps its data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
 
 Open the mock toolbar (the flask button, bottom right on desktop, top right on phones) to choose what the next answer does: reasoning, tools, approval, dropped connection, server restart, Ollama down, and more.
 
-To choose the real features yourself: `VITE_API_REAL=system pnpm dev`. `VITE_API_MOCK=false` turns the mock off completely.
+To choose the real features yourself: `VITE_API_REAL=system,auth pnpm dev`. `VITE_API_MOCK=false` turns the mock off completely.
 
 ## Test
 
 ```bash
 pnpm check          # regenerate API types, typecheck, unit + contract tests
 pnpm e2e            # Playwright, desktop and phone sizes (first run: pnpm --filter codefarm-ai-frontend exec playwright install chromium)
+pnpm e2e:real       # the same browser, against Spring Boot with its own empty Postgres (needs Docker)
 pnpm build          # production build
 pnpm api:test       # backend tests; needs Docker, starts its own Postgres
 pnpm benchmark      # compares the installed chat models, takes 10 minutes or more

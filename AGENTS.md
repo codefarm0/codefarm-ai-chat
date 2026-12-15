@@ -15,7 +15,8 @@ Read before changing code. The plan in `docs/architecture/` is the source of tru
 - **Backend data:** Spring Data JDBC for simple access, `JdbcClient` for real queries (ADR 004). Schema changes are new Flyway files; never edit an applied one. Every query on user data filters by `user_id`.
 - **Backend tests:** validate each response with `OpenApiContract.assertMatches`. Use Testcontainers, never H2. No test may need a running Ollama.
 - **Real or mock:** when the backend finishes a feature, add it to `dev:hybrid` in `package.json` (ADR 020).
-- Run `pnpm api:test` when the backend changes.
+- **New endpoints with an id in the path** are checked for ownership by `ChatTest.anotherUserCannotReachAnything`. Add the new id there if it fails for a missing variable.
+- Run `pnpm api:test` when the backend changes, and `pnpm e2e:real` when a feature moves from the mock to Spring Boot.
 - Run `pnpm check` before finishing, and `pnpm e2e` when UI flows change.
 - **Finishing a milestone:** write `docs/milestones/<id>-<name>.md` as a Medium-style article like `F0-web-foundation.md`: title and subtitle, introduction, main sections as needed, colour-styled Mermaid diagrams, how to run and test, known limits, interview takeaways (concepts, likely questions with short answers, talking points), conclusion. Link it from the tracker row and add a log entry.
 
@@ -26,6 +27,7 @@ Read before changing code. The plan in `docs/architecture/` is the source of tru
 | `pnpm dev` | Web app on :5173 with the mock API |
 | `pnpm check` | Generate types, typecheck, unit and contract tests |
 | `pnpm e2e` | Playwright end-to-end tests |
+| `pnpm e2e:real` | Playwright against Spring Boot with its own empty Postgres (needs Docker) |
 | `pnpm gen:api` | Regenerate types from `openapi.yaml` |
 | `pnpm infra:up` / `infra:down` | Start or stop Postgres (needs `.env`) |
 | `pnpm api:dev` | Spring Boot on :8090 |

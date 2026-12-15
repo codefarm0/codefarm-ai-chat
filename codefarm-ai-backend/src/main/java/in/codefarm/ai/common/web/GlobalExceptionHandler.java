@@ -11,11 +11,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /** Turns every failure into the contract's problem details. Unexpected ones never leak their message. */
 @RestControllerAdvice
@@ -55,7 +57,12 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (status.is5xxServerError()) {
             log.error("Request failed", e);
         }
-        return new ResponseEntity<>(problem(code, status, null), headers, status);
+        return new ResponseEntity<>(problem(code, status, notBuilt(e) ? "This isn't available yet." : null), headers, status);
+    }
+
+    /** The finished web app already offers actions whose endpoints come in later milestones. */
+    private static boolean notBuilt(Exception e) {
+        return e instanceof NoResourceFoundException || e instanceof HttpRequestMethodNotSupportedException;
     }
 
     private static ErrorCode codeFor(HttpStatusCode status) {

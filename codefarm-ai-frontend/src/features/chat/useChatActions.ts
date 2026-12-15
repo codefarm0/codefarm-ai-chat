@@ -23,6 +23,7 @@ import { queryKeys, threadQuery } from '@/api/queries'
 import type { Conversation, FeedbackRating, MessageThread } from '@/api/types'
 import { NEW_CHAT, projectDraftKey, useComposerStore, type SendError } from '@/stores/composer'
 import { startStream } from '@/stores/streams'
+import { toastError } from '@/stores/toast'
 
 export function toSendError(e: unknown): SendError {
   if (e instanceof ApiError) return { code: e.code, message: e.message }
@@ -147,7 +148,13 @@ export function useChatActions() {
     [queryClient],
   )
 
-  const stop = useCallback((generationId: string) => cancelGeneration(generationId), [])
+  const stop = useCallback(async (generationId: string) => {
+    try {
+      await cancelGeneration(generationId)
+    } catch (e) {
+      toastError(`Couldn’t stop this answer. ${toSendError(e).message}`)
+    }
+  }, [])
 
   return { send, edit, retry, switchVersion, rate, stop, approve: approveToolExecution, reject: rejectToolExecution, follow }
 }

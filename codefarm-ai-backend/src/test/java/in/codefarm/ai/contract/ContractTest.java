@@ -7,6 +7,7 @@ import static org.mockito.BDDMockito.given;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.llm.ModelRuntime;
 import in.codefarm.ai.llm.RuntimeStatus;
+import in.codefarm.ai.support.Browser;
 import in.codefarm.ai.support.PostgresTest;
 import java.util.Arrays;
 import java.util.List;
@@ -69,15 +70,11 @@ class ContractTest {
     }
 
     @Test
-    void unknownPathsAndWrongMethodsAreProblemDetails() throws Exception {
-        var missing = mvc.get().uri(PREFIX + "/nothing-here").exchange();
-        assertThat(missing).hasStatus(404).hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
-        assertThat(missing).bodyJson().extractingPath("$.code").isEqualTo("NOT_FOUND");
-        OpenApiContract.assertMatches("ProblemDetails", missing.getResponse().getContentAsString());
-
-        var wrongMethod = mvc.post().uri(PREFIX + "/health").exchange();
-        assertThat(wrongMethod).hasStatus(405);
-        OpenApiContract.assertMatches("ProblemDetails", wrongMethod.getResponse().getContentAsString());
+    void unknownPathsAndWrongMethodsAreProblemDetails() {
+        Browser browser = Browser.signedIn(mvc);
+        var missing = browser.get("/nothing-here").expectProblem(404, "NOT_FOUND");
+        assertThat(missing.response().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        browser.post("/health", "{}").expect(405, "ProblemDetails");
     }
 
     @Test
