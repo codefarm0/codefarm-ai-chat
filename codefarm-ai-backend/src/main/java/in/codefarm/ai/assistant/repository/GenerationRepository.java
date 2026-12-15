@@ -1,8 +1,11 @@
 package in.codefarm.ai.assistant.repository;
 
+import in.codefarm.ai.assistant.GenerationStatus;
+import in.codefarm.ai.assistant.Truncation;
 import in.codefarm.ai.assistant.entity.GenerationEntity;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.llm.LLMEvent;
+import in.codefarm.ai.llm.Model;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -21,18 +24,22 @@ public class GenerationRepository {
         this.jdbc = jdbc;
     }
 
-    public void insertQueued(UUID id, UUID userId, UUID conversationId, UUID answerId, String modelId, int estimatedPromptTokens) {
+    public void insertQueued(UUID id, UUID userId, UUID conversationId, UUID answerId, Model model, int estimatedPromptTokens) {
         jdbc.sql("""
                         INSERT INTO generations (id, user_id, conversation_id, assistant_message_id, model_id, status,
-                                                 estimated_prompt_tokens, queued_at)
-                        VALUES (:id, :userId, :conversationId, :answerId, :modelId, 'QUEUED', :estimate, now())
+                                                 estimated_prompt_tokens, runtime_model, num_ctx, keep_alive, queued_at)
+                        VALUES (:id, :userId, :conversationId, :answerId, :modelId, 'QUEUED',
+                                :estimate, :runtimeModel, :numCtx, :keepAlive, now())
                         """)
                 .param("id", id)
                 .param("userId", userId)
                 .param("conversationId", conversationId)
                 .param("answerId", answerId)
-                .param("modelId", modelId)
+                .param("modelId", model.id())
                 .param("estimate", estimatedPromptTokens)
+                .param("runtimeModel", model.runtimeModel())
+                .param("numCtx", model.contextWindow())
+                .param("keepAlive", model.keepAlive())
                 .update();
     }
 
@@ -51,31 +58,34 @@ public class GenerationRepository {
                 .update();
     }
 
-    public void markCompleted(UUID id, LLMEvent.Finished finished, Instant firstTokenAt, Instant at) {
+    public void markCompleted(UUID id, LLMEvent.Finished finished, Truncation truncation, Instant firstTokenAt, Instant at) {
         jdbc.sql("""
                         UPDATE generations
                         SET status = 'COMPLETED', finish_reason = :reason, prompt_tokens = :promptTokens,
-                            completion_tokens = :completionTokens, first_token_at = :firstTokenAt, completed_at = :at
+                            completion_tokens = :completionTokens, truncation = :truncation, first_token_at = :firstTokenAt, completed_at = :at
                         WHERE id = :id
                         """)
                 .param("id", id)
                 .param("reason", finished.reason().name())
                 .param("promptTokens", finished.promptTokens())
                 .param("completionTokens", finished.completionTokens())
+                .param("truncation", truncation.name())
                 .param("firstTokenAt", utc(firstTokenAt))
                 .param("at", utc(at))
                 .update();
     }
 
-    public void markFailed(UUID id, ErrorCode code, String detail, Instant firstTokenAt, Instant at) {
+    /** For every end except a complete answer. Code and detail are null if the user stopped it. */
+    public void markEnded(UUID id, GenerationStatus status, ErrorCode code, String detail, Instant firstTokenAt, Instant at) {
         jdbc.sql("""
                         UPDATE generations
-                        SET status = 'FAILED', error_code = :code, error_detail = :detail,
+                        SET status = :status, error_code = :code, error_detail = :detail,
                             first_token_at = :firstTokenAt, completed_at = :at
                         WHERE id = :id
                         """)
                 .param("id", id)
-                .param("code", code.name())
+                .param("status", status.name())
+                .param("code", code == null ? null : code.name())
                 .param("detail", detail)
                 .param("firstTokenAt", utc(firstTokenAt))
                 .param("at", utc(at))

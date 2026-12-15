@@ -20,6 +20,7 @@ repositories {
 dependencyManagement {
     imports {
         mavenBom("org.springframework.modulith:spring-modulith-bom:2.1.3")
+        mavenBom("org.springframework.ai:spring-ai-bom:2.0.3")
     }
 }
 
@@ -34,6 +35,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-session-jdbc")
     // Argon2, which Spring Security needs a library for.
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    // Only the client, without Spring AI's auto-configuration: llm.ollama builds it from the model catalog.
+    implementation("org.springframework.ai:spring-ai-ollama")
+    implementation("io.projectreactor.netty:reactor-netty-http")
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 
@@ -57,4 +61,9 @@ tasks.test {
     // Mockito's agent, loaded up front because JDK 25 warns when it attaches itself.
     val mockito = configurations.testRuntimeClasspath.get().files.first { it.name.startsWith("mockito-core") }
     jvmArgs("-javaagent:$mockito", "-Xshare:off")
+}
+
+tasks.withType<JavaExec> {
+    // Netty loads a native library, and JDK 25 warns about it otherwise.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

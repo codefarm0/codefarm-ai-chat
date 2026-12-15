@@ -13,6 +13,9 @@ public record Usage(
         Long totalDurationMs,
         Double tokensPerSecond) {
 
+    /** Over less time than this, a speed would be noise. */
+    private static final Duration MIN_MEASURED = Duration.ofMillis(250);
+
     /** The time to the first token counts from when the answer started, not from when it was queued. */
     public static Usage of(
             int promptTokens, int completionTokens, Integer estimate, Instant startedAt, Instant firstTokenAt, Instant completedAt) {
@@ -23,6 +26,6 @@ public record Usage(
                 estimate,
                 firstTokenAt == null ? null : Duration.between(startedAt, firstTokenAt).toMillis(),
                 Duration.between(startedAt, completedAt).toMillis(),
-                writing.toMillis() == 0 ? null : Math.round(completionTokens * 10_000.0 / writing.toMillis()) / 10.0);
+                writing.compareTo(MIN_MEASURED) < 0 ? null : Math.round(completionTokens * 10_000.0 / writing.toMillis()) / 10.0);
     }
 }

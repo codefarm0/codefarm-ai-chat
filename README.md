@@ -9,7 +9,7 @@ A local, ChatGPT-style assistant built for learning: React frontend, Spring Boot
 
 ## Status
 
-Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves the health status; see the [tracker](docs/MILESTONES.md).
+Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, conversations and streamed answers from Ollama; see the [tracker](docs/MILESTONES.md).
 
 ## Prerequisites
 
@@ -35,7 +35,7 @@ pnpm api:dev             # Spring Boot on http://localhost:8090, leave it runnin
 pnpm dev:hybrid          # in a second terminal: finished features real, the rest mocked
 ```
 
-Create an account in the app, and your chats are saved in Postgres. Answers are stubbed until Milestone 2. Check the server with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops Postgres and keeps its data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
+Create an account in the app, and your chats are saved in Postgres. Answers come from your local Ollama models. Check the server with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops Postgres and keeps its data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
 
 Open the mock toolbar (the flask button, bottom right on desktop, top right on phones) to choose what the next answer does: reasoning, tools, approval, dropped connection, server restart, Ollama down, and more.
 

@@ -1842,7 +1842,7 @@ components:
       properties:
         v: { $ref: '#/components/schemas/EventVersion' }
         generationId: { type: string, format: uuid }
-        position: { type: integer, minimum: 0, description: Number of generations ahead }
+        position: { type: integer, minimum: 0, description: Number of generations ahead. The event is sent again each time it changes. }
     GenerationStartedEvent:
       type: object
       additionalProperties: false

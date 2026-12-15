@@ -238,6 +238,8 @@
   }
   .markdown th,
   .markdown td {
+    /* Columns keep whole words. A table that gets too wide scrolls. */
+    overflow-wrap: break-word;
     border: 1px solid var(--border);
     padding: 6px 10px;
     text-align: left;

@@ -1320,7 +1320,7 @@ export interface components {
             v: components["schemas"]["EventVersion"];
             /** Format: uuid */
             generationId: string;
-            /** @description Number of generations ahead */
+            /** @description Number of generations ahead. The event is sent again each time it changes. */
             position: number;
         };
         GenerationStartedEvent: {

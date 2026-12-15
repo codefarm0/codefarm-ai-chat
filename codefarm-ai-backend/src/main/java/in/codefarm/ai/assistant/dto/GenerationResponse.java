@@ -1,6 +1,7 @@
 package in.codefarm.ai.assistant.dto;
 
 import in.codefarm.ai.assistant.GenerationStatus;
+import in.codefarm.ai.assistant.Truncation;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.llm.FinishReason;
 import java.time.Instant;
@@ -15,8 +16,14 @@ public record GenerationResponse(
         FinishReason finishReason,
         ErrorCode errorCode,
         String errorDetail,
+        Options options,
+        Truncation truncation,
         Usage usage,
         Instant queuedAt,
         Instant startedAt,
         Instant firstTokenAt,
-        Instant completedAt) {}
+        Instant completedAt) {
+
+    /** Sent to the model runtime with the request. */
+    public record Options(String runtimeModel, int numCtx, String keepAlive) {}
+}

@@ -10,6 +10,12 @@ public class ApiException extends RuntimeException {
         this.code = code;
     }
 
+    /** @param cause for the log, never shown to the user */
+    public ApiException(ErrorCode code, String message, Throwable cause) {
+        super(message, cause);
+        this.code = code;
+    }
+
     public ErrorCode code() {
         return code;
     }

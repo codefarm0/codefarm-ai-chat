@@ -17,14 +17,25 @@ public class GenerationService {
 
     private final GenerationRepository generations;
     private final GenerationStreams streams;
+    private final GenerationRunner runner;
 
-    GenerationService(GenerationRepository generations, GenerationStreams streams) {
+    GenerationService(GenerationRepository generations, GenerationStreams streams, GenerationRunner runner) {
+        this.runner = runner;
         this.generations = generations;
         this.streams = streams;
     }
 
     public GenerationResponse get(UUID userId, UUID generationId) {
         return toResponse(find(userId, generationId));
+    }
+
+    /** Returns at once. The stream ends with {@code generation_cancelled} when the answer has stopped. */
+    public GenerationResponse cancel(UUID userId, UUID generationId) {
+        GenerationResponse generation = get(userId, generationId);
+        if (!runner.cancel(generationId)) {
+            throw new ApiException(ErrorCode.GENERATION_ENDED, "This answer has already ended.");
+        }
+        return generation;
     }
 
     /** Empty if the answer ended a while ago, or the server was restarted. Then use {@link #lastEvent}. */
@@ -56,8 +67,11 @@ public class GenerationService {
                 ? null
                 : Usage.of(g.promptTokens(), g.completionTokens(), g.estimatedPromptTokens(),
                         g.startedAt(), g.firstTokenAt(), g.completedAt());
+        GenerationResponse.Options options = g.runtimeModel() == null
+                ? null
+                : new GenerationResponse.Options(g.runtimeModel(), g.numCtx(), g.keepAlive());
         return new GenerationResponse(g.id(), g.conversationId(), g.assistantMessageId(), g.modelId(), g.status(),
-                g.finishReason(), g.errorCode(), g.errorDetail(), usage,
+                g.finishReason(), g.errorCode(), g.errorDetail(), options, g.truncation(), usage,
                 g.queuedAt(), g.startedAt(), g.firstTokenAt(), g.completedAt());
     }
 }

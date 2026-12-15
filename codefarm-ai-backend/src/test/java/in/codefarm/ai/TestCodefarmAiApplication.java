@@ -1,12 +1,60 @@
 package in.codefarm.ai;
 
 import in.codefarm.ai.support.PostgresConfiguration;
+import in.codefarm.ai.support.StubOllama;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.boot.SpringApplication;
+import tools.jackson.databind.JsonNode;
 
-/** {@code ./gradlew bootTestRun}: the application with an empty Postgres of its own. Used by {@code pnpm e2e:real}. */
+/**
+ * {@code ./gradlew bootTestRun}: the application with an empty Postgres and a stand-in for Ollama.
+ * Used by {@code pnpm e2e:real}. Some words in a question choose what happens.
+ */
 public class TestCodefarmAiApplication {
 
+    /** Each of these questions fails once, so that Retry works. */
+    private static final Set<String> CRASHED = ConcurrentHashMap.newKeySet();
+
+    private static final String REPLY = """
+            This is a **stubbed reply**. No model has read your message.
+
+            - The words arrive as numbered events, so a refresh continues where it stopped.
+            - This chat now has %d of your messages.
+
+            The answer came from `%s`, and these are its last words.""";
+
     public static void main(String[] args) {
+        StubOllama ollama = new StubOllama(TestCodefarmAiApplication::answer);
+        System.setProperty("codefarm.ollama.base-url", ollama.url().toString());
         SpringApplication.from(CodefarmAiApplication::main).with(PostgresConfiguration.class).run(args);
+    }
+
+    private static void answer(JsonNode request, StubOllama.Reply reply) throws IOException, InterruptedException {
+        JsonNode messages = request.get("messages");
+        String question = messages.get(messages.size() - 1).get("content").asString();
+        int questions = 0;
+        for (JsonNode message : messages) {
+            questions += message.get("role").asString().equals("user") ? 1 : 0;
+        }
+        if (question.contains("missing model")) {
+            reply.error(404, "model not found");
+            return;
+        }
+        if (request.path("think").asBoolean(false)) {
+            reply.think("This is where a reasoning model thinks.");
+        }
+        if (question.contains("crash") && CRASHED.add(question)) {
+            reply.sayWords("It breaks off in the middle", Duration.ofMillis(40));
+            return;
+        }
+        Duration pause = Duration.ofMillis(question.contains("slow") ? 150 : 40);
+        int repeat = question.contains("long") ? 20 : 1;
+        for (int i = 0; i < repeat; i++) {
+            reply.sayWords(REPLY.formatted(questions, request.get("model").asString()) + (i + 1 < repeat ? "\n\n" : ""), pause);
+        }
+        reply.done("stop", 40, 60 * repeat);
     }
 }

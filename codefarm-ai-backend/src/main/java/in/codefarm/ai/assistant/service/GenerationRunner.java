@@ -1,5 +1,7 @@
 package in.codefarm.ai.assistant.service;
 
+import in.codefarm.ai.assistant.GenerationStatus;
+import in.codefarm.ai.assistant.Truncation;
 import in.codefarm.ai.assistant.dto.EventPayload;
 import in.codefarm.ai.assistant.dto.GenerationEvent;
 import in.codefarm.ai.assistant.dto.Usage;
@@ -8,17 +10,23 @@ import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.conversation.Conversations;
 import in.codefarm.ai.conversation.MessageStatus;
+import in.codefarm.ai.llm.Cancellation;
+import in.codefarm.ai.llm.InferenceScheduler;
 import in.codefarm.ai.llm.LLMEvent;
 import in.codefarm.ai.llm.LLMGateway;
 import in.codefarm.ai.llm.LLMRequest;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -26,10 +34,13 @@ import org.springframework.transaction.support.TransactionOperations;
 @Component
 class GenerationRunner {
 
+    static final String RESTARTED = "This answer stopped when the server restarted.";
+
     private static final Logger log = LoggerFactory.getLogger(GenerationRunner.class);
 
     /** How much of an answer a crash can lose. */
     private static final Duration SAVE_INTERVAL = Duration.ofSeconds(1);
+    private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(5);
 
     record Job(UUID generationId, UUID answerId, LLMRequest request) {}
 
@@ -38,6 +49,7 @@ class GenerationRunner {
     private final GenerationRepository generations;
     private final Conversations conversations;
     private final TransactionOperations transaction;
+    private final Map<UUID, Run> active = new ConcurrentHashMap<>();
 
     GenerationRunner(
             LLMGateway gateway,
@@ -52,50 +64,107 @@ class GenerationRunner {
         this.transaction = transaction;
     }
 
-    /** Call only after the generation is committed: from here on, other threads look for it. */
-    void start(Job job) {
+    /**
+     * Call only after the generation is committed: from here on, other threads look for it.
+     *
+     * @param ticket the place in the line for the model. The runner closes it.
+     */
+    void start(Job job, InferenceScheduler.Ticket ticket) {
         GenerationStream stream = streams.open(job.generationId());
-        stream.publish(GenerationEvent.QUEUED, new EventPayload.Queued(job.generationId(), 0));
+        Run run = new Run(job, stream, ticket);
+        active.put(job.generationId(), run);
+        stream.publish(GenerationEvent.QUEUED, new EventPayload.Queued(job.generationId(), Math.max(0, ticket.ahead())));
         // Log lines of the answer keep the id of the request that asked for it.
         Map<String, String> logContext = MDC.getCopyOfContextMap();
-        Thread.ofVirtual().name("generation-" + job.generationId()).start(() -> {
+        run.thread = Thread.ofVirtual().name("generation-" + job.generationId()).start(() -> {
             if (logContext != null) {
                 MDC.setContextMap(logContext);
             }
-            new Run(job, stream).execute();
+            run.execute();
         });
     }
 
-    /** The state of one answer while it is written. Used by one thread. */
+    /** Asks an answer to stop, and returns at once. False if it isn't being written. */
+    boolean cancel(UUID generationId) {
+        Run run = active.get(generationId);
+        if (run == null) {
+            return false;
+        }
+        run.cancellation.cancel();
+        return true;
+    }
+
+    /** Ends every answer and saves its text, so that nobody waits for a server that is going away. */
+    @EventListener(ContextClosedEvent.class)
+    void stopAll() throws InterruptedException {
+        List<Run> runs = List.copyOf(active.values());
+        runs.forEach(run -> {
+            run.shuttingDown = true;
+            run.cancellation.cancel();
+        });
+        Instant deadline = Instant.now().plus(SHUTDOWN_WAIT);
+        for (Run run : runs) {
+            if (run.thread != null) {
+                run.thread.join(Duration.between(Instant.now(), deadline));
+            }
+        }
+    }
+
+    /** The state of one answer while it is written. Used by one thread, except for the volatile fields. */
     private class Run {
 
         private final Job job;
         private final GenerationStream stream;
+        private final InferenceScheduler.Ticket ticket;
+        private final Cancellation cancellation = new Cancellation();
+        private volatile boolean shuttingDown;
+        private volatile Thread thread;
+
         private final AnswerBuilder answer = new AnswerBuilder();
-        private final Instant startedAt = now();
+        private Instant startedAt;
         private Instant firstTokenAt;
-        private Instant savedAt = startedAt;
+        private Instant savedAt;
         private LLMEvent.Finished finished;
 
-        Run(Job job, GenerationStream stream) {
+        Run(Job job, GenerationStream stream, InferenceScheduler.Ticket ticket) {
             this.job = job;
             this.stream = stream;
+            this.ticket = ticket;
         }
 
         void execute() {
-            try {
-                begin();
-                gateway.stream(job.request(), this::onEvent);
-                complete();
+            try (ticket) {
+                if (ticket.awaitTurn(cancellation, this::moved)) {
+                    begin();
+                    gateway.stream(job.request(), cancellation, this::onEvent);
+                }
+                if (finished != null) {
+                    complete();
+                } else if (shuttingDown) {
+                    end(GenerationStatus.INTERRUPTED, ErrorCode.INTERRUPTED, RESTARTED);
+                } else if (cancellation.isCancelled()) {
+                    end(GenerationStatus.CANCELLED, null, null);
+                } else {
+                    end(GenerationStatus.FAILED, ErrorCode.INTERNAL, "The model stopped in the middle of its answer.");
+                }
             } catch (ApiException e) {
-                fail(e.code(), e.getMessage());
+                log.warn("Generation {} failed: {}", job.generationId(), e.getMessage(), e.getCause());
+                end(GenerationStatus.FAILED, e.code(), e.getMessage());
             } catch (Exception e) {
                 log.error("Generation {} failed", job.generationId(), e);
-                fail(ErrorCode.INTERNAL, "Something went wrong while answering.");
+                end(GenerationStatus.FAILED, ErrorCode.INTERNAL, "Something went wrong while answering.");
+            } finally {
+                active.remove(job.generationId());
             }
         }
 
+        private void moved(int ahead) {
+            stream.publish(GenerationEvent.QUEUED, new EventPayload.Queued(job.generationId(), ahead));
+        }
+
         private void begin() {
+            startedAt = now();
+            savedAt = startedAt;
             transaction.executeWithoutResult(tx -> {
                 generations.markStarted(job.generationId(), startedAt);
                 save(MessageStatus.STREAMING);
@@ -131,34 +200,41 @@ class GenerationRunner {
         }
 
         private void complete() {
-            if (finished == null) {
-                throw new IllegalStateException("The model stopped without finishing its answer");
-            }
             Instant completedAt = now();
+            int estimate = job.request().estimatedPromptTokens();
+            Truncation truncation = Truncation.of(finished.promptTokens(), estimate);
             // Saved before the last event goes out, because clients then read the message over REST.
             transaction.executeWithoutResult(tx -> {
                 save(MessageStatus.COMPLETE);
-                generations.markCompleted(job.generationId(), finished, firstTokenAt, completedAt);
+                generations.markCompleted(job.generationId(), finished, truncation, firstTokenAt, completedAt);
             });
-            stream.publish(GenerationEvent.USAGE, new EventPayload.UsageReported(Usage.of(
-                    finished.promptTokens(), finished.completionTokens(), job.request().estimatedPromptTokens(),
-                    startedAt, firstTokenAt, completedAt)));
+            Usage usage = Usage.of(
+                    finished.promptTokens(), finished.completionTokens(), estimate, startedAt, firstTokenAt, completedAt);
+            stream.publish(GenerationEvent.USAGE, new EventPayload.UsageReported(usage));
             stream.end(GenerationEvent.COMPLETED, new EventPayload.Completed(job.generationId(), finished.reason()));
-            log.info("Generation {} completed with {} in {} ms, {} tokens", job.generationId(),
-                    job.request().model().id(), Duration.between(startedAt, completedAt).toMillis(), finished.completionTokens());
+            log.info("Generation {} completed with {}: {}", job.generationId(), job.request().model().id(), usage);
+            if (truncation == Truncation.SUSPECTED) {
+                log.warn("Generation {}: the prompt was probably cut, {} tokens estimated but {} counted",
+                        job.generationId(), estimate, finished.promptTokens());
+            }
         }
 
-        private void fail(ErrorCode code, String message) {
+        /** Keeps whatever was written so far. */
+        private void end(GenerationStatus status, ErrorCode code, String detail) {
             try {
                 transaction.executeWithoutResult(tx -> {
-                    save(MessageStatus.FAILED);
-                    generations.markFailed(job.generationId(), code, message, firstTokenAt, now());
+                    save(MessageStatus.valueOf(status.name()));
+                    generations.markEnded(job.generationId(), status, code, detail, firstTokenAt, now());
                 });
             } catch (Exception e) {
                 // Still tell whoever is watching. The next start marks the row as interrupted.
-                log.error("Could not save the failure of generation {}", job.generationId(), e);
+                log.error("Could not save the end of generation {}", job.generationId(), e);
             }
-            stream.end(GenerationEvent.FAILED, new EventPayload.Failed(job.generationId(), code, message, true));
+            if (status == GenerationStatus.CANCELLED) {
+                stream.end(GenerationEvent.CANCELLED, new EventPayload.Cancelled(job.generationId()));
+            } else {
+                stream.end(GenerationEvent.FAILED, new EventPayload.Failed(job.generationId(), code, detail, true));
+            }
         }
 
         private void save(MessageStatus status) {

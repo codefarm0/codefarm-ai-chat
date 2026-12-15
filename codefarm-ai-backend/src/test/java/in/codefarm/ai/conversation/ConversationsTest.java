@@ -1,17 +1,22 @@
 package in.codefarm.ai.conversation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
 
 import in.codefarm.ai.contract.OpenApiContract;
+import in.codefarm.ai.llm.ModelRuntime;
 import in.codefarm.ai.support.Browser;
 import in.codefarm.ai.support.PostgresTest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,10 +25,12 @@ class ConversationsTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired JdbcClient jdbc;
+    @MockitoBean ModelRuntime runtime;
     private Browser browser;
 
     @BeforeEach
     void signIn() {
+        given(runtime.installedModels()).willReturn(Optional.empty());
         browser = Browser.signedIn(mvc);
     }
 
@@ -42,6 +49,14 @@ class ConversationsTest {
         assertThat(models.<List<String>>at("$[?(@.isDefault == true)].id")).containsExactly("qwen2.5-7b");
         assertThat(models.<List<List<String>>>at("$[?(@.id == 'deepseek-r1')].capabilities").getFirst())
                 .containsExactlyInAnyOrder("completion", "thinking");
+    }
+
+    @Test
+    void aModelThatIsNotInstalledIsMarked_unlessOllamaIsSilent() {
+        given(runtime.installedModels()).willReturn(Optional.of(Set.of("qwen2.5:7b", "nomic-embed-text:latest")));
+        assertThat(browser.get("/models").<List<String>>at("$[?(@.available == true)].id")).containsExactly("qwen2.5-7b");
+        given(runtime.installedModels()).willReturn(Optional.empty());
+        assertThat(browser.get("/models").<List<String>>at("$[?(@.available == true)].id")).hasSize(4);
     }
 
     @Test

@@ -3,7 +3,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 import { openMenuIfNeeded, sendFromComposer } from '../e2e/fixtures'
 
 const PASSWORD = 'correct horse battery'
-const LAST_WORDS = 'in Milestone 2.'
+const LAST_WORDS = 'these are its last words.'
 
 const answer = (page: Page) => page.getByTestId('assistant-message').last()
 const answerText = (page: Page) => answer(page).getByTestId('answer-text')
@@ -64,7 +64,7 @@ test('register, chat, sign out, and find the chat again after signing in', async
 
 test('a refresh in the middle of an answer continues it, with nothing lost or repeated', async ({ page }) => {
   await register(page)
-  await sendFromComposer(page, 'Hello')
+  await sendFromComposer(page, 'Answer slowly')
   await expect(answerText(page)).toContainText('No model has read')
   await page.reload()
   await expect(answerText(page)).toContainText('This is a stubbed reply')
@@ -121,4 +121,56 @@ test('a model that thinks shows its reasoning apart from the answer', async ({ p
   await expectComplete(page)
   await expect(answerText(page)).not.toContainText('reasoning model thinks')
   await expect(answer(page).getByTestId('answer-meta')).toContainText('deepseek-r1')
+})
+
+test('stopping keeps the text so far, and the chat goes on', async ({ page }) => {
+  await register(page)
+  await sendFromComposer(page, 'A long one, please')
+  await expect(answerText(page)).toContainText('stubbed reply')
+  await page.getByRole('button', { name: 'Stop generating' }).click()
+  await expect(answer(page)).toHaveAttribute('data-status', 'cancelled')
+  const kept = await answerText(page).innerText()
+  await page.reload()
+  await expect(answer(page)).toHaveAttribute('data-status', 'cancelled')
+  expect(await answerText(page).innerText()).toBe(kept)
+  await sendFromComposer(page, 'Next')
+  await expect(page.getByTestId('user-message')).toHaveCount(2)
+  await expectComplete(page)
+})
+
+test('an answer that breaks off can be retried, and both versions stay', async ({ page }) => {
+  await register(page)
+  await sendFromComposer(page, `Please crash ${randomUUID()}`)
+  await expect(answer(page)).toHaveAttribute('data-status', 'failed')
+  await expect(answerText(page)).toContainText('It breaks off in the middle')
+  await expect(page.getByText('The model stopped in the middle of its answer.')).toBeVisible()
+  await page.getByRole('button', { name: /^(Retry|Try again)$/ }).click()
+  await expectComplete(page)
+  await expect(page.getByText(/2 ?(\/|of) ?2/).first()).toBeVisible()
+})
+
+test('a model that is not installed says how to install it', async ({ page }) => {
+  await register(page)
+  await sendFromComposer(page, 'Use the missing model')
+  await expect(page.getByText(/ollama pull qwen2\.5:7b/)).toBeVisible()
+  await page.getByRole('button', { name: /^Model:/ }).click()
+  await expect(page.getByRole('menuitemradio', { name: /Llama 3\.1 8B/ })).toContainText('Not installed')
+})
+
+test('a second chat waits for the first, and says so', async ({ page }) => {
+  await register(page)
+  await sendFromComposer(page, 'A long one, please')
+  await expect(answerText(page)).toContainText('stubbed reply')
+  const first = page.url()
+  await page.keyboard.press('ControlOrMeta+k')
+  await expect(welcome(page)).toBeVisible()
+  await sendFromComposer(page, 'Quick question')
+  await expect(answer(page)).toHaveAttribute('data-status', 'queued')
+  await page.getByRole('button', { name: 'Stop generating' }).or(page.getByRole('button', { name: /Cancel/ })).first().click()
+  await expect(answer(page)).toHaveAttribute('data-status', 'cancelled')
+
+  // The first chat kept writing all along. Stop it, so that the next test doesn't wait for it.
+  await page.goto(first)
+  await page.getByRole('button', { name: 'Stop generating' }).click()
+  await expect(answer(page)).toHaveAttribute('data-status', 'cancelled')
 })

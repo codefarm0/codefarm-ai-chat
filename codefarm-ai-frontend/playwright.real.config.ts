@@ -2,14 +2,15 @@ import { defineConfig, devices } from '@playwright/test'
 
 /**
  * Journeys against the real Spring Boot API. It runs on its own port with its own empty
- * Postgres in Docker, so neither your data nor a running `pnpm api:dev` is touched.
+ * Postgres in Docker and a stand-in for Ollama, so neither your data nor a running `pnpm api:dev` is touched.
  */
 const API = 'http://localhost:8091'
 const WEB = 'http://localhost:5174'
 
 export default defineConfig({
   testDir: './e2e-real',
-  fullyParallel: true,
+  // All answers share one model and wait for each other, so tests in parallel would hold each other up.
+  workers: 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
