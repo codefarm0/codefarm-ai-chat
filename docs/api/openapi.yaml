@@ -14,8 +14,9 @@ info:
     - Errors are RFC 9457 problem details with a stable `code`.
     - Lists use cursor pagination: pass `nextCursor` back as `cursor`.
 
-    Coverage: Milestones F0 and F1 (health, auth, conversations, messages, regenerate, generations, models)
-    plus the complete SSE event set and tool approvals. Endpoints for projects, documents,
+    Coverage: Milestones F0 to F2 (health, auth, conversations with search, export and branch
+    switching, messages with edit, regenerate and feedback, generations, models) plus the
+    complete SSE event set and tool approvals. Endpoints for projects, documents,
     settings, memories and assistants are added by the milestones that introduce them.
 servers:
   - url: /api/v1
@@ -138,6 +139,31 @@ paths:
               schema: { $ref: '#/components/schemas/Conversation' }
         '400': { $ref: '#/components/responses/Problem' }
 
+  /conversations/search:
+    get:
+      tags: [conversations]
+      operationId: searchConversations
+      summary: Full-text search over the user's conversation titles and messages
+      description: |
+        Searches every message in the conversation tree, not only the active branch, plus the
+        title. Temporary chats are left out. Results are ordered by most recently updated.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 200 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Matching conversations, each with a snippet around the first match
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationSearchResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+
   /conversations/{conversationId}:
     parameters:
       - $ref: '#/components/parameters/ConversationId'
@@ -172,6 +198,68 @@ paths:
       responses:
         '204': { description: Deleted }
         '404': { $ref: '#/components/responses/Problem' }
+
+  /conversations/{conversationId}/export:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [conversations]
+      operationId: exportConversation
+      summary: Download the active thread as Markdown or JSON
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [markdown, json]
+            default: markdown
+      responses:
+        '200':
+          description: The export. `Content-Disposition` names a file.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            text/markdown:
+              schema: { type: string }
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationExport' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /conversations/{conversationId}/active-leaf:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    put:
+      tags: [messages]
+      operationId: setActiveLeaf
+      summary: Switch branch
+      description: |
+        `messageId` can be any message in the conversation, usually a sibling picked in a
+        version switcher. The active leaf becomes its deepest descendant, following the newest
+        child at each level, so switching to an earlier version shows that version's own
+        follow-ups. The choice is stored, so it survives a refresh.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetActiveLeafRequest' }
+      responses:
+        '200':
+          description: The new active thread
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageThread' }
+        '400':
+          description: The message is not in this conversation (`VALIDATION_FAILED`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: A generation is active in this conversation (`GENERATION_ACTIVE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
 
   /conversations/{conversationId}/messages:
     parameters:
@@ -253,6 +341,71 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /messages/{messageId}/edit:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+    post:
+      tags: [messages]
+      operationId: editMessage
+      summary: Send an edited version of a user message
+      description: |
+        `messageId` is a user message. Inserts the new text as its sibling (same parent), then
+        an empty assistant reply and a queued generation, and makes that reply the active leaf.
+        The original message and everything after it stay reachable as the earlier version.
+        A repeated `clientMessageId` returns the original result with 202.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditMessageRequest' }
+      responses:
+        '202':
+          description: Accepted, generation queued. `userMessageId` is the new version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SendMessageAccepted' }
+        '400':
+          description: Empty text, or the message is not a user message (`VALIDATION_FAILED`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: A generation is already active in this conversation (`GENERATION_ACTIVE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '413':
+          description: The message does not fit the model's context window (`CONTEXT_TOO_LARGE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /messages/{messageId}/feedback:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+    put:
+      tags: [messages]
+      operationId: setMessageFeedback
+      summary: Thumbs up or down on an answer, or clear it with null
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedbackRequest' }
+      responses:
+        '200':
+          description: The message with its new feedback
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400':
+          description: The message is not an assistant message (`VALIDATION_FAILED`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404': { $ref: '#/components/responses/Problem' }
 
   /generations/{generationId}:
     parameters:
@@ -491,6 +644,9 @@ components:
       enum: [active, archived]
     Conversation:
       type: object
+      description: |
+        A temporary chat (`isTemporary`) is left out of the list and search, never creates
+        memories, and is deleted 24 hours after its last activity.
       required: [id, title, titleSource, status, isTemporary, defaultModelId, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
@@ -533,6 +689,45 @@ components:
         title: { type: string, minLength: 1, maxLength: 200 }
         status: { $ref: '#/components/schemas/ConversationStatus' }
         projectId: { type: [string, 'null'], format: uuid }
+        defaultModelId:
+          type: string
+          description: Model for the next answers. Unknown ids fail with `MODEL_NOT_FOUND`.
+    ConversationSearchHit:
+      type: object
+      required: [conversation, snippet, messageId]
+      properties:
+        conversation: { $ref: '#/components/schemas/Conversation' }
+        snippet:
+          type: string
+          description: Plain text around the first match, at most about 160 characters
+        messageId:
+          type: [string, 'null']
+          format: uuid
+          description: The message that matched, or null when only the title matched
+    ConversationSearchResult:
+      type: object
+      required: [query, items]
+      properties:
+        query: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ConversationSearchHit' }
+    ConversationExport:
+      type: object
+      required: [version, exportedAt, conversation, messages]
+      properties:
+        version: { type: integer, const: 1 }
+        exportedAt: { type: string, format: date-time }
+        conversation: { $ref: '#/components/schemas/Conversation' }
+        messages:
+          type: array
+          description: The active thread, root first
+          items: { $ref: '#/components/schemas/Message' }
+    SetActiveLeafRequest:
+      type: object
+      required: [messageId]
+      properties:
+        messageId: { type: string, format: uuid }
 
     # ---------- Messages ----------
     MessageRole:
@@ -645,6 +840,20 @@ components:
           format: uuid
           description: Defaults to the active leaf
         modelId: { type: string, description: Defaults to the conversation model }
+    EditMessageRequest:
+      type: object
+      required: [clientMessageId, text]
+      properties:
+        clientMessageId: { type: string, format: uuid }
+        text: { type: string, minLength: 1, maxLength: 100000 }
+        modelId: { type: string, description: Defaults to the conversation model }
+    FeedbackRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: [string, 'null']
+          enum: [up, down, null]
     RegenerateRequest:
       type: object
       properties:

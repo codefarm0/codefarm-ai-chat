@@ -12,6 +12,7 @@ export const buttonVariants = cva(
         ghost: 'text-muted-foreground hover:bg-muted hover:text-foreground',
         soft: 'bg-accent text-accent-foreground hover:brightness-95',
         danger: 'text-danger-foreground hover:bg-danger',
+        destructive: 'bg-danger-foreground text-surface font-semibold hover:opacity-90',
       },
       size: {
         sm: 'h-[34px] px-3 text-[13px]',

@@ -480,3 +480,265 @@ describe('the mock survives a page refresh', () => {
     expect(events.map((e) => e.event)).toEqual(['generation_failed'])
   })
 })
+
+// ---------- F2: chat experience ----------
+
+type Thread = {
+  activeLeafMessageId: string
+  messages: Array<{ id: string; role: string; feedback: string | null; content: Array<{ type: string; text?: string }>; siblings: { ids: string[]; index: number } }>
+}
+
+async function conversationByTitle(title: string) {
+  const list = await json<{ items: Array<{ id: string; title: string }> }>('/conversations')
+  return list.body.items.find((c) => c.title === title)!.id
+}
+
+describe('conversation management (F2)', () => {
+  it('archives, lists archived, restores, and changes the model', async () => {
+    const id = await conversationByTitle('Spring AI tool-calling loop')
+    const archived = await json(`/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'archived' }) })
+    assertSchema('Conversation', archived.body)
+
+    const active = await json<{ items: Array<{ id: string }> }>('/conversations')
+    expect(active.body.items.some((c) => c.id === id)).toBe(false)
+    const list = await json<{ items: Array<{ id: string }> }>('/conversations?status=archived')
+    assertSchema('ConversationPage', list.body)
+    expect(list.body.items.map((c) => c.id)).toEqual([id])
+
+    await json(`/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'active' }) })
+    const model = await json<{ defaultModelId: string }>(`/conversations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ defaultModelId: 'mistral' }),
+    })
+    expect(model.body.defaultModelId).toBe('mistral')
+  })
+
+  it('rejects an unknown model, an empty name and an empty patch', async () => {
+    const id = await conversationByTitle('Spring AI tool-calling loop')
+    const model = await json(`/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ defaultModelId: 'gpt-9' }) })
+    expect(model.status).toBe(400)
+    assertSchema('ProblemDetails', model.body)
+    expect(model.body).toMatchObject({ code: 'MODEL_NOT_FOUND' })
+    expect((await json(`/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ title: '  ' }) })).status).toBe(400)
+    expect((await json(`/conversations/${id}`, { method: 'PATCH', body: '{}' })).status).toBe(400)
+  })
+
+  it('deleting a conversation removes its generations too', async () => {
+    const id = await newConversation()
+    const { body } = await send(id)
+    await (await openStream(body.generationId)).readToEnd()
+    expect((await fetch(`${API}/conversations/${id}`, { method: 'DELETE' })).status).toBe(204)
+    expect((await json(`/generations/${body.generationId}`)).status).toBe(404)
+  })
+})
+
+describe('search (F2)', () => {
+  it('finds text inside messages on any branch, with a snippet', async () => {
+    const res = await json<{ items: Array<{ conversation: { title: string }; snippet: string; messageId: string | null }> }>(
+      '/conversations/search?q=group.instance.id',
+    )
+    expect(res.status).toBe(200)
+    assertSchema('ConversationSearchResult', res.body)
+    expect(res.body.items.map((h) => h.conversation.title)).toEqual(['Kafka consumer rebalancing'])
+    expect(res.body.items[0]!.snippet).toContain('group.instance.id')
+    expect(res.body.items[0]!.messageId).not.toBeNull()
+  })
+
+  it('matches a title, needs every word, and skips temporary chats', async () => {
+    const title = await json<{ items: Array<{ conversation: { title: string }; messageId: string | null }> }>('/conversations/search?q=parking')
+    expect(title.body.items[0]!.conversation.title).toBe('LLD: parking lot design')
+
+    const none = await json<{ items: unknown[] }>('/conversations/search?q=parking%20kafka')
+    expect(none.body.items).toEqual([])
+
+    const temp = await json<{ id: string }>('/conversations', { method: 'POST', body: JSON.stringify({ isTemporary: true }) })
+    await (await openStream((await send(temp.body.id, 'zebra crossing question')).body.generationId)).readToEnd()
+    const hidden = await json<{ items: unknown[] }>('/conversations/search?q=zebra')
+    expect(hidden.body.items).toEqual([])
+    const listed = await json<{ items: Array<{ id: string }> }>('/conversations')
+    expect(listed.body.items.some((c) => c.id === temp.body.id)).toBe(false)
+  })
+
+  it('rejects a query shorter than 2 characters', async () => {
+    const res = await json('/conversations/search?q=k')
+    expect(res.status).toBe(400)
+    assertSchema('ProblemDetails', res.body)
+  })
+})
+
+describe('export (F2)', () => {
+  it('exports the active thread as Markdown and as JSON', async () => {
+    const id = await conversationByTitle('Kafka consumer rebalancing')
+    const md = await fetch(`${API}/conversations/${id}/export?format=markdown`)
+    expect(md.status).toBe(200)
+    expect(md.headers.get('content-type')).toContain('text/markdown')
+    expect(md.headers.get('content-disposition')).toContain('kafka-consumer-rebalancing.md')
+    const text = await md.text()
+    expect(text).toMatch(/^# Kafka consumer rebalancing\n/)
+    expect(text).toContain('## You')
+    expect(text).toContain('## Codefarm AI (deepseek-r1)')
+    expect(text).not.toContain('The user is on Spring Boot') // reasoning is not exported
+
+    const res = await json<{ messages: unknown[] }>(`/conversations/${id}/export?format=json`)
+    assertSchema('ConversationExport', res.body)
+    expect(res.body.messages).toHaveLength(2)
+    expect((await json(`/conversations/${crypto.randomUUID()}/export`)).status).toBe(404)
+  })
+})
+
+describe('branches: regenerate, edit and switch (F2)', () => {
+  it('switching to an earlier answer version persists and shows that branch', async () => {
+    const id = await conversationByTitle('Kafka consumer rebalancing')
+    const before = await json<Thread>(`/conversations/${id}/messages`)
+    const [v1, v2] = before.body.messages[1]!.siblings.ids
+
+    const res = await json<Thread>(`/conversations/${id}/active-leaf`, { method: 'PUT', body: JSON.stringify({ messageId: v1 }) })
+    expect(res.status).toBe(200)
+    assertSchema('MessageThread', res.body)
+    expect(res.body.activeLeafMessageId).toBe(v1)
+    expect(res.body.messages[1]!.siblings).toEqual({ ids: [v1, v2], index: 0 })
+
+    const reread = await json<Thread>(`/conversations/${id}/messages`)
+    expect(reread.body.activeLeafMessageId).toBe(v1)
+  })
+
+  it('switching to a user message lands on its newest follow-up', async () => {
+    const id = await newConversation()
+    const first = (await send(id, 'First question')).body
+    await (await openStream(first.generationId)).readToEnd()
+    const edit = await json<{ userMessageId: string; assistantMessageId: string; generationId: string }>(
+      `/messages/${first.userMessageId}/edit`,
+      { method: 'POST', body: JSON.stringify({ clientMessageId: crypto.randomUUID(), text: 'Edited question' }) },
+    )
+    await (await openStream(edit.body.generationId)).readToEnd()
+
+    const back = await json<Thread>(`/conversations/${id}/active-leaf`, {
+      method: 'PUT',
+      body: JSON.stringify({ messageId: first.userMessageId }),
+    })
+    expect(back.body.activeLeafMessageId).toBe(first.assistantMessageId)
+    expect(back.body.messages.map((m) => m.content[0]?.text ?? '')[0]).toBe('First question')
+  })
+
+  it('edit makes a new user version with its own answer and keeps the original', async () => {
+    const id = await newConversation()
+    const first = (await send(id, 'Original question')).body
+    await (await openStream(first.generationId)).readToEnd()
+
+    const res = await json<{ userMessageId: string; assistantMessageId: string; generationId: string }>(
+      `/messages/${first.userMessageId}/edit`,
+      { method: 'POST', body: JSON.stringify({ clientMessageId: crypto.randomUUID(), text: 'Edited question' }) },
+    )
+    expect(res.status).toBe(202)
+    assertSchema('SendMessageAccepted', res.body)
+    const events = await (await openStream(res.body.generationId)).readToEnd()
+    assertWellFormedStream(events)
+
+    const thread = await json<Thread>(`/conversations/${id}/messages`)
+    expect(thread.body.messages).toHaveLength(2)
+    expect(thread.body.messages[0]!.content[0]!.text).toBe('Edited question')
+    expect(thread.body.messages[0]!.siblings).toEqual({ ids: [first.userMessageId, res.body.userMessageId], index: 1 })
+    expect(thread.body.activeLeafMessageId).toBe(res.body.assistantMessageId)
+  })
+
+  it('edit rejects an answer, empty text, an active generation, and is idempotent', async () => {
+    const id = await newConversation()
+    const first = (await send(id)).body
+    const clientMessageId = crypto.randomUUID()
+    const busy = await json(`/messages/${first.userMessageId}/edit`, { method: 'POST', body: JSON.stringify({ clientMessageId, text: 'x' }) })
+    expect(busy.status).toBe(409)
+    await (await openStream(first.generationId)).readToEnd()
+
+    const answer = await json(`/messages/${first.assistantMessageId}/edit`, {
+      method: 'POST',
+      body: JSON.stringify({ clientMessageId: crypto.randomUUID(), text: 'x' }),
+    })
+    expect(answer.status).toBe(400)
+    const empty = await json(`/messages/${first.userMessageId}/edit`, {
+      method: 'POST',
+      body: JSON.stringify({ clientMessageId: crypto.randomUUID(), text: ' ' }),
+    })
+    expect(empty.status).toBe(400)
+
+    const once = await json<{ generationId: string }>(`/messages/${first.userMessageId}/edit`, { method: 'POST', body: JSON.stringify({ clientMessageId, text: 'y' }) })
+    const twice = await json<{ generationId: string }>(`/messages/${first.userMessageId}/edit`, { method: 'POST', body: JSON.stringify({ clientMessageId, text: 'y' }) })
+    expect(twice.body.generationId).toBe(once.body.generationId)
+  })
+
+  it('switching branch is refused while an answer is generating', async () => {
+    const id = await newConversation()
+    const { body } = await send(id)
+    const res = await json(`/conversations/${id}/active-leaf`, { method: 'PUT', body: JSON.stringify({ messageId: body.userMessageId }) })
+    expect(res.status).toBe(409)
+    const other = await conversationByTitle('Kafka consumer rebalancing')
+    const otherThread = await json<Thread>(`/conversations/${other}/messages`)
+    const foreign = await json(`/conversations/${id}/active-leaf`, {
+      method: 'PUT',
+      body: JSON.stringify({ messageId: otherThread.body.messages[0]!.id }),
+    })
+    expect(foreign.status).toBe(400)
+  })
+
+  it('regenerate uses the model it is given', async () => {
+    const id = await newConversation()
+    const first = (await send(id)).body
+    await (await openStream(first.generationId)).readToEnd()
+    const res = await json<{ generationId: string }>(`/messages/${first.assistantMessageId}/regenerate`, {
+      method: 'POST',
+      body: JSON.stringify({ modelId: 'mistral' }),
+    })
+    const events = await (await openStream(res.body.generationId)).readToEnd()
+    expect(JSON.parse(events.find((e) => e.event === 'generation_started')!.data).modelId).toBe('mistral')
+    expect((await json<{ modelId: string }>(`/generations/${res.body.generationId}`)).body.modelId).toBe('mistral')
+  })
+})
+
+describe('feedback (F2)', () => {
+  it('sets, changes and clears a rating on an answer only', async () => {
+    const id = await conversationByTitle('Kafka consumer rebalancing')
+    const thread = await json<Thread>(`/conversations/${id}/messages`)
+    const [question, answer] = thread.body.messages
+
+    const up = await json<{ feedback: string | null }>(`/messages/${answer!.id}/feedback`, { method: 'PUT', body: JSON.stringify({ rating: 'up' }) })
+    expect(up.status).toBe(200)
+    assertSchema('Message', up.body)
+    expect(up.body.feedback).toBe('up')
+    const cleared = await json<{ feedback: string | null }>(`/messages/${answer!.id}/feedback`, { method: 'PUT', body: JSON.stringify({ rating: null }) })
+    expect(cleared.body.feedback).toBeNull()
+
+    expect((await json(`/messages/${question!.id}/feedback`, { method: 'PUT', body: JSON.stringify({ rating: 'up' }) })).status).toBe(400)
+    expect((await json(`/messages/${answer!.id}/feedback`, { method: 'PUT', body: JSON.stringify({ rating: 'meh' }) })).status).toBe(400)
+  })
+})
+
+describe('auth (F2)', () => {
+  it('register validates, then signs in', async () => {
+    const short = await json('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'new@codefarm.local', password: 'short', displayName: 'New' }),
+    })
+    expect(short.status).toBe(400)
+    assertSchema('ProblemDetails', short.body)
+    const taken = await json('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'taken@codefarm.local', password: 'long enough password', displayName: 'New' }),
+    })
+    expect(taken.status).toBe(409)
+    const ok = await json('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'new@codefarm.local', password: 'long enough password', displayName: 'New Person' }),
+    })
+    expect(ok.status).toBe(201)
+    assertSchema('User', ok.body)
+    expect(ok.body).toMatchObject({ displayName: 'New Person' })
+  })
+
+  it('every endpoint needs a session once signed out', async () => {
+    await fetch(`${API}/auth/logout`, { method: 'POST' })
+    for (const path of ['/conversations', '/conversations/search?q=kafka', '/models']) {
+      const res = await json(path)
+      expect(res.status).toBe(401)
+      assertSchema('ProblemDetails', res.body)
+    }
+  })
+})

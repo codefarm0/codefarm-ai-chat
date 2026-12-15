@@ -1,14 +1,22 @@
-import { Cpu, Menu, SquarePen } from 'lucide-react'
-import { useEffect } from 'react'
+import { Archive, Menu, MessageCircleDashed, SquarePen } from 'lucide-react'
+import { useEffect, type ReactNode } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
-import { useConversation, useModels, useThread } from '@/api/queries'
+import { useConversation, useThread } from '@/api/queries'
+import type { Conversation } from '@/api/types'
 import { Logo } from '@/components/Logo'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { NEW_CHAT, useComposerStore } from '@/stores/composer'
 import { useStreamStore } from '@/stores/streams'
+import { toast, toastError } from '@/stores/toast'
+import { ConversationMenu } from '../conversations/ConversationMenu'
+import { useConversationActions } from '../conversations/useConversationActions'
 import type { LayoutContext } from '../layout/AppLayout'
+import { useShortcutsStore } from '../shortcuts/store'
 import { Composer } from './Composer'
 import { MessageList } from './MessageList'
+import { ModelPicker } from './ModelPicker'
 import { useChatActions } from './useChatActions'
 import { isActive } from './useAnswer'
 
@@ -19,53 +27,73 @@ const STARTERS = [
   { title: 'Compare two options', body: 'When should I pick WebFlux over virtual threads?' },
 ]
 
-function ModelChip({ modelId }: { modelId: string | undefined }) {
-  const models = useModels()
-  const model = models.data?.find((m) => m.id === modelId) ?? models.data?.find((m) => m.isDefault)
-  if (!model) return null
-  // Display only in F1. The picker arrives with F2.
-  return (
-    <span className="flex h-10 items-center gap-2 rounded-[10px] border border-border px-3 text-sm font-medium" data-testid="model-chip">
-      <Cpu className="size-4 text-primary" aria-hidden />
-      {model.runtimeModel}
-      <span className="text-xs font-normal text-muted-foreground">{Math.round(model.contextWindow / 1024)}K</span>
-    </span>
-  )
-}
-
-function Header({ title, modelId }: { title?: string; modelId?: string }) {
+/**
+ * Desktop: model chip, centred title, actions. Phone (Mobile mockup): menu, title with the
+ * model as a subtitle, new chat.
+ */
+function Header({ title, model, mobileModel, actions }: { title?: ReactNode; model: ReactNode; mobileModel: ReactNode; actions?: ReactNode }) {
   const { openMenu } = useOutletContext<LayoutContext>()
   return (
-    <header className="flex min-h-16 items-center gap-2 border-b border-border-subtle px-2 py-2.5 md:px-6">
-      <button
-        type="button"
-        aria-label="Open menu"
-        onClick={openMenu}
-        className="flex size-11 items-center justify-center rounded-[10px] hover:bg-muted md:hidden"
-      >
+    <header className="flex min-h-14 items-center gap-1.5 border-b border-border-subtle px-2 py-1.5 md:min-h-16 md:gap-2 md:px-6 md:py-2.5">
+      <button type="button" aria-label="Open menu" data-menu-button onClick={openMenu} className="flex size-11 shrink-0 items-center justify-center rounded-[10px] hover:bg-muted md:hidden">
         <Menu className="size-5" aria-hidden />
       </button>
-      <div className="hidden md:block">
-        <ModelChip modelId={modelId} />
+      <div className="hidden w-[220px] shrink-0 md:block">{model}</div>
+      <div className="flex min-w-0 flex-1 flex-col items-center">
+        {title}
+        <div className="max-w-full md:hidden">{mobileModel}</div>
       </div>
-      <h1 className="min-w-0 flex-1 truncate text-center font-display text-base font-semibold md:pr-[140px]">{title}</h1>
-      <Link to="/" aria-label="New chat" className="flex size-11 items-center justify-center rounded-[10px] hover:bg-muted md:hidden">
+      <div className="hidden w-[220px] shrink-0 justify-end md:flex">{actions}</div>
+      <Link to="/" aria-label="New chat" className="flex size-11 shrink-0 items-center justify-center rounded-[10px] hover:bg-muted md:hidden">
         <SquarePen className="size-5" aria-hidden />
       </Link>
     </header>
   )
 }
 
+function TemporaryToggle() {
+  const temporary = useComposerStore((s) => s.newChat.temporary)
+  const setNewChat = useComposerStore((s) => s.setNewChat)
+  return (
+    <button
+      type="button"
+      aria-pressed={temporary}
+      onClick={() => setNewChat({ temporary: !temporary })}
+      className={cn(
+        'flex h-11 items-center gap-2 rounded-[10px] border px-3 text-sm md:h-10',
+        temporary ? 'border-primary bg-accent font-medium text-accent-foreground' : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground',
+      )}
+    >
+      <MessageCircleDashed className="size-4" aria-hidden />
+      Temporary chat
+    </button>
+  )
+}
+
 function Welcome({ onSend, sending }: { onSend: (text: string) => void; sending: boolean }) {
   const setDraft = useComposerStore((s) => s.setDraft)
+  const temporary = useComposerStore((s) => s.newChat.temporary)
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-8 pb-12 sm:px-6">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-6 pb-12 sm:px-6 sm:pt-8">
       {/* m-auto centres when there is room and scrolls from the top when there isn't */}
       <div className="m-auto flex w-full max-w-[760px] flex-col gap-7">
         <div className="flex flex-col items-center gap-2.5 text-center">
-          <Logo className="size-12 rounded-[14px]" size={26} />
-          <h2 className="font-display text-[28px] font-semibold tracking-tight sm:text-[34px]">What are you learning today?</h2>
-          <p className="text-[15px] text-muted-foreground">Ask anything about Spring, system design or your own code.</p>
+          {temporary ? (
+            <span className="flex size-12 items-center justify-center rounded-[14px] border-2 border-dashed border-primary text-primary">
+              <MessageCircleDashed className="size-6" aria-hidden />
+            </span>
+          ) : (
+            <Logo className="size-12 rounded-[14px]" size={26} />
+          )}
+          <h2 className="font-display text-[28px] font-semibold tracking-tight sm:text-[34px]">{temporary ? 'Temporary chat' : 'What are you learning today?'}</h2>
+          <p className="text-[15px] text-muted-foreground">
+            {temporary
+              ? 'It won’t appear in your history or search, creates no memories, and is deleted 24 hours after your last message.'
+              : 'Ask anything about Spring, system design or your own code.'}
+          </p>
+        </div>
+        <div className="flex justify-center md:hidden">
+          <TemporaryToggle />
         </div>
         <Composer
           draftKey={NEW_CHAT}
@@ -94,13 +122,47 @@ function Welcome({ onSend, sending }: { onSend: (text: string) => void; sending:
   )
 }
 
+function ConversationNotices({ conversation }: { conversation: Conversation }) {
+  const { restore } = useConversationActions()
+  if (conversation.isTemporary) {
+    return (
+      <p role="note" className="flex items-center justify-center gap-2 border-b border-border-subtle bg-background px-4 py-2 text-center text-[13px] text-muted-foreground" data-testid="temporary-notice">
+        <MessageCircleDashed className="size-4 shrink-0" aria-hidden />
+        Temporary chat: not in your history, deleted 24 hours after the last message.
+      </p>
+    )
+  }
+  if (conversation.status === 'archived') {
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-border-subtle bg-background px-4 py-1.5 text-[13px] text-muted-foreground" data-testid="archived-notice">
+        <span className="flex items-center gap-2">
+          <Archive className="size-4" aria-hidden />
+          This chat is archived.
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-11 text-primary sm:h-8"
+          onClick={() => void restore(conversation.id).then(() => toast('Chat restored'), () => toastError('Couldn’t restore this chat.'))}
+        >
+          Restore
+        </Button>
+      </div>
+    )
+  }
+  return null
+}
+
 export function ChatPage() {
   const { conversationId } = useParams()
   const conversation = useConversation(conversationId)
   const thread = useThread(conversationId)
   const { send, stop, follow } = useChatActions()
+  const { setModel } = useConversationActions()
   const pending = useComposerStore((s) => (conversationId ? s.pending[conversationId] : undefined))
   const creating = useComposerStore((s) => s.pending[NEW_CHAT] !== undefined)
+  const newChatModel = useComposerStore((s) => s.newChat.modelId)
+  const setNewChat = useComposerStore((s) => s.setNewChat)
 
   const messages = thread.data?.messages ?? []
   const last = messages[messages.length - 1]
@@ -120,6 +182,14 @@ export function ChatPage() {
     }
   }, [conversationId, thread.data, follow])
 
+  const generationId = lastActive ? last?.generationId : undefined
+  // Escape stops the answer, from anywhere on the page.
+  useEffect(() => {
+    if (!generationId) return
+    useShortcutsStore.getState().setStop(() => void stop(generationId))
+    return () => useShortcutsStore.getState().setStop(null)
+  }, [generationId, stop])
+
   const onSend = (text: string) => {
     if (!conversationId) useComposerStore.getState().setPending(NEW_CHAT, text)
     void send(conversationId, text).finally(() => useComposerStore.getState().setPending(NEW_CHAT, undefined))
@@ -131,16 +201,38 @@ export function ChatPage() {
   if (!conversationId) {
     return (
       <>
-        <Header />
+        <Header
+          model={<ModelPicker value={newChatModel} onChange={(modelId) => setNewChat({ modelId })} />}
+          mobileModel={<ModelPicker value={newChatModel} onChange={(modelId) => setNewChat({ modelId })} variant="subtitle" />}
+          actions={<TemporaryToggle />}
+        />
         <Welcome onSend={onSend} sending={creating} />
       </>
     )
   }
 
   const notFound = thread.error instanceof ApiError && thread.error.status === 404
+  const c = conversation.data
+  const changeModel = (modelId: string) => {
+    void setModel(conversationId, modelId).then(
+      (updated) => toast(`Next answers use ${updated.defaultModelId}`),
+      () => toastError('Couldn’t change the model. Try again.'),
+    )
+  }
   return (
     <>
-      <Header title={conversation.data?.title} modelId={conversation.data?.defaultModelId} />
+      <Header
+        title={
+          <h1 className="max-w-full truncate text-center font-display text-[15px] font-semibold md:text-base">
+            {c?.title}
+            {c?.isTemporary && <span className="sr-only"> (temporary chat)</span>}
+          </h1>
+        }
+        model={c && <ModelPicker value={c.defaultModelId} onChange={changeModel} />}
+        mobileModel={c && <ModelPicker value={c.defaultModelId} onChange={changeModel} variant="subtitle" />}
+        actions={c && <ConversationMenu conversation={c} label="More conversation actions" />}
+      />
+      {c && <ConversationNotices conversation={c} />}
       {notFound ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <h2 className="font-display text-xl font-semibold">This chat doesn’t exist</h2>
@@ -156,17 +248,11 @@ export function ChatPage() {
       ) : thread.isLoading ? (
         <p className="flex-1 p-8 text-center text-sm text-muted-foreground">Loading…</p>
       ) : (
-        <MessageList conversationId={conversationId} messages={messages} pendingText={pending} />
+        <MessageList conversationId={conversationId} messages={messages} pendingText={pending} locked={!!lastActive} />
       )}
       {!notFound && (
         <div className="mx-auto w-full max-w-[808px] px-3 pt-3 pb-4 sm:px-6 sm:pb-5">
-          <Composer
-            draftKey={conversationId}
-            busy={!!lastActive}
-            sending={pending !== undefined}
-            onSend={onSend}
-            onStop={onStop}
-          />
+          <Composer draftKey={conversationId} busy={!!lastActive} sending={pending !== undefined} onSend={onSend} onStop={onStop} />
         </div>
       )}
     </>

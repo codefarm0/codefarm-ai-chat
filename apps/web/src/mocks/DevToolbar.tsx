@@ -24,7 +24,7 @@ export function DevToolbar() {
   const field = 'h-9 w-full rounded-[var(--radius-control)] border border-border bg-surface px-2 text-sm'
 
   return (
-    <div className="fixed top-[76px] right-3 z-30 font-sans md:top-3.5" data-testid="dev-toolbar">
+    <div className="fixed top-[76px] right-3 z-30 font-sans" data-testid="dev-toolbar">
       {open ? (
         <section
           aria-label="Mock API controls"

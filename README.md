@@ -32,6 +32,7 @@ To use the real backend instead (Phase C): `VITE_API_MOCK=false pnpm dev`. Reque
 ```bash
 pnpm check          # regenerate API types, typecheck, unit + contract tests
 pnpm e2e            # Playwright, desktop and phone sizes (first run: pnpm --filter web exec playwright install chromium)
+pnpm build     # production build  
 ```
 
 ## Change the API
