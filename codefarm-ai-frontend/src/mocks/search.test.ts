@@ -38,5 +38,7 @@ describe('mock search', () => {
     expect(matchConversation(conversation, messages, 'COOPERATIVE kafka')).not.toBeNull()
     expect(matchConversation(conversation, messages, 'cooperative zookeeper')).toBeNull()
     expect(matchConversation(conversation, messages, '   ')).toBeNull()
+    expect(matchConversation(conversation, messages, 'coop stick')).not.toBeNull()
+    expect(matchConversation(conversation, messages, 'operative')).toBeNull()
   })
 })

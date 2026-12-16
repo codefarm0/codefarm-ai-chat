@@ -8,8 +8,10 @@ import in.codefarm.ai.assistant.dto.Usage;
 import in.codefarm.ai.assistant.repository.GenerationRepository;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
+import in.codefarm.ai.conversation.ConversationDeleted;
 import in.codefarm.ai.conversation.Conversations;
 import in.codefarm.ai.conversation.MessageStatus;
+import in.codefarm.ai.jobs.JobQueue;
 import in.codefarm.ai.llm.Cancellation;
 import in.codefarm.ai.llm.InferenceScheduler;
 import in.codefarm.ai.llm.LLMEvent;
@@ -28,6 +30,7 @@ import org.slf4j.MDC;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionOperations;
 
 /** Writes answers, each in its own virtual thread. It doesn't matter whether anybody is connected. */
@@ -42,12 +45,13 @@ class GenerationRunner {
     private static final Duration SAVE_INTERVAL = Duration.ofSeconds(1);
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(5);
 
-    record Job(UUID generationId, UUID answerId, LLMRequest request) {}
+    record Job(UUID generationId, UUID conversationId, UUID answerId, LLMRequest request) {}
 
     private final LLMGateway gateway;
     private final GenerationStreams streams;
     private final GenerationRepository generations;
     private final Conversations conversations;
+    private final JobQueue jobs;
     private final TransactionOperations transaction;
     private final Map<UUID, Run> active = new ConcurrentHashMap<>();
 
@@ -56,11 +60,13 @@ class GenerationRunner {
             GenerationStreams streams,
             GenerationRepository generations,
             Conversations conversations,
+            JobQueue jobs,
             TransactionOperations transaction) {
         this.gateway = gateway;
         this.streams = streams;
         this.generations = generations;
         this.conversations = conversations;
+        this.jobs = jobs;
         this.transaction = transaction;
     }
 
@@ -92,6 +98,14 @@ class GenerationRunner {
         }
         run.cancellation.cancel();
         return true;
+    }
+
+    /** Nobody can read the answer any more, so the model shouldn't go on writing it. */
+    @TransactionalEventListener
+    void stopAnswerOf(ConversationDeleted event) {
+        if (event.activeGenerationId() != null) {
+            cancel(event.activeGenerationId());
+        }
     }
 
     /** Ends every answer and saves its text, so that nobody waits for a server that is going away. */
@@ -134,8 +148,7 @@ class GenerationRunner {
 
         void execute() {
             try (ticket) {
-                if (ticket.awaitTurn(cancellation, this::moved)) {
-                    begin();
+                if (ticket.awaitTurn(cancellation, this::moved) && begin()) {
                     gateway.stream(job.request(), cancellation, this::onEvent);
                 }
                 if (finished != null) {
@@ -162,16 +175,22 @@ class GenerationRunner {
             stream.publish(GenerationEvent.QUEUED, new EventPayload.Queued(job.generationId(), ahead));
         }
 
-        private void begin() {
+        /** Returns false if the chat was deleted before this answer could be found and stopped. */
+        private boolean begin() {
             startedAt = now();
             savedAt = startedAt;
-            transaction.executeWithoutResult(tx -> {
-                generations.markStarted(job.generationId(), startedAt);
+            boolean exists = transaction.execute(tx -> {
                 save(MessageStatus.STREAMING);
+                return generations.markStarted(job.generationId(), startedAt);
             });
+            if (!exists) {
+                cancellation.cancel();
+                return false;
+            }
             LLMRequest request = job.request();
             stream.publish(GenerationEvent.STARTED, new EventPayload.Started(
                     job.generationId(), request.model().id(), request.model().contextWindow(), request.estimatedPromptTokens()));
+            return true;
         }
 
         private void onEvent(LLMEvent event) {
@@ -207,6 +226,9 @@ class GenerationRunner {
             transaction.executeWithoutResult(tx -> {
                 save(MessageStatus.COMPLETE);
                 generations.markCompleted(job.generationId(), finished, truncation, firstTokenAt, completedAt);
+                if (conversations.findUntitled(job.conversationId()).isPresent()) {
+                    TitleJob.enqueue(jobs, job.conversationId());
+                }
             });
             Usage usage = Usage.of(
                     finished.promptTokens(), finished.completionTokens(), estimate, startedAt, firstTokenAt, completedAt);

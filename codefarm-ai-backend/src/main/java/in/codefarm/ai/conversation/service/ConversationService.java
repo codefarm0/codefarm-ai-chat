@@ -2,25 +2,37 @@ package in.codefarm.ai.conversation.service;
 
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
+import in.codefarm.ai.conversation.ConversationDeleted;
+import in.codefarm.ai.conversation.dto.ConversationExport;
 import in.codefarm.ai.conversation.dto.ConversationPage;
 import in.codefarm.ai.conversation.dto.ConversationResponse;
+import in.codefarm.ai.conversation.dto.ConversationSearchResult;
 import in.codefarm.ai.conversation.dto.ConversationStatus;
 import in.codefarm.ai.conversation.dto.CreateConversationRequest;
+import in.codefarm.ai.conversation.dto.ExportFormat;
 import in.codefarm.ai.conversation.dto.MessageResponse;
 import in.codefarm.ai.conversation.dto.MessageThreadResponse;
+import in.codefarm.ai.conversation.dto.UpdateConversationRequest;
 import in.codefarm.ai.conversation.entity.ConversationEntity;
 import in.codefarm.ai.conversation.entity.MessageEntity;
 import in.codefarm.ai.conversation.repository.ConversationListQuery;
+import in.codefarm.ai.conversation.repository.ConversationListQuery.Leaf;
 import in.codefarm.ai.conversation.repository.ConversationListQuery.Position;
 import in.codefarm.ai.conversation.repository.ConversationListQuery.Row;
 import in.codefarm.ai.conversation.repository.ConversationRepository;
+import in.codefarm.ai.conversation.repository.ConversationSearchQuery;
+import in.codefarm.ai.conversation.repository.ConversationSearchQuery.Hit;
 import in.codefarm.ai.conversation.repository.MessageRepository;
 import in.codefarm.ai.conversation.repository.MessageRepository.ThreadRow;
 import in.codefarm.ai.llm.Model;
 import in.codefarm.ai.llm.ModelCatalog;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,13 +47,22 @@ public class ConversationService {
     private final ConversationListQuery list;
     private final MessageRepository messages;
     private final ModelCatalog models;
+    private final ConversationSearchQuery search;
+    private final ApplicationEventPublisher events;
 
     public ConversationService(
-            ConversationRepository conversations, ConversationListQuery list, MessageRepository messages, ModelCatalog models) {
+            ConversationRepository conversations,
+            ConversationListQuery list,
+            MessageRepository messages,
+            ModelCatalog models,
+            ConversationSearchQuery search,
+            ApplicationEventPublisher events) {
         this.conversations = conversations;
         this.list = list;
         this.messages = messages;
         this.models = models;
+        this.search = search;
+        this.events = events;
     }
 
     public ConversationResponse create(UUID userId, CreateConversationRequest request) {
@@ -93,6 +114,66 @@ public class ConversationService {
                 ? List.of()
                 : messages.threadTo(leaf).stream().map(ConversationService::toResponse).toList();
         return new MessageThreadResponse(conversationId, leaf, thread);
+    }
+
+    public ConversationResponse update(UUID userId, UUID conversationId, UpdateConversationRequest request) {
+        if (request.isEmpty()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Nothing to change.");
+        }
+        if (request.projectId() != null && !request.projectId().isNull()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Projects aren't available yet.");
+        }
+        if (request.assistantId() != null && !request.assistantId().isNull()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Assistants aren't available yet.");
+        }
+        int updated = conversations.update(
+                conversationId,
+                userId,
+                request.title() == null ? null : request.title().strip(),
+                request.status() == null ? null : request.status().name());
+        if (updated == 0) {
+            throw notFound();
+        }
+        return get(userId, conversationId);
+    }
+
+    /** The lock waits for a send that is being saved, so that its answer is stopped as well. */
+    @Transactional
+    public void delete(UUID userId, UUID conversationId) {
+        conversations.findWithLockByIdAndUserId(conversationId, userId).orElseThrow(ConversationService::notFound);
+        Leaf leaf = list.find(userId, conversationId).leaf();
+        conversations.delete(conversationId, userId);
+        events.publishEvent(new ConversationDeleted(conversationId, leaf == null ? null : leaf.activeGenerationId()));
+    }
+
+    public ConversationSearchResult search(UUID userId, String query, int limit) {
+        List<Hit> hits = search.search(userId, query, limit);
+        Map<UUID, Row> rows = list.findAll(userId, hits.stream().map(Hit::conversationId).toList()).stream()
+                .collect(Collectors.toMap(row -> row.conversation().id(), Function.identity()));
+        return new ConversationSearchResult(query, hits.stream()
+                // Deleted between the two queries.
+                .filter(hit -> rows.containsKey(hit.conversationId()))
+                .map(hit -> {
+                    ConversationResponse conversation = toResponse(rows.get(hit.conversationId()), false);
+                    String snippet = hit.messageId() == null ? conversation.title() : Snippets.around(hit.text(), query);
+                    return new ConversationSearchResult.Hit(conversation, snippet, hit.messageId());
+                })
+                .toList());
+    }
+
+    /** The active thread, as it is now. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ConversationExport export(UUID userId, UUID conversationId) {
+        ConversationResponse conversation = get(userId, conversationId);
+        return new ConversationExport(1, Instant.now(), conversation, thread(userId, conversationId).messages());
+    }
+
+    public String toMarkdown(ConversationExport export) {
+        return MarkdownExport.write(export);
+    }
+
+    public String fileName(ConversationExport export, ExportFormat format) {
+        return MarkdownExport.fileName(export.conversation().title(), format);
     }
 
     static ApiException notFound() {

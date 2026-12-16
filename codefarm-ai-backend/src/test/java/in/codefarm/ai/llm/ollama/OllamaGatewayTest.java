@@ -93,6 +93,17 @@ class OllamaGatewayTest {
     }
 
     @Test
+    void aRequestCanBeShort_andWithoutThinking() {
+        LLMRequest full = request(ModelCapability.THINKING);
+        gateway.stream(new LLMRequest(full.model(), full.messages(), 40, false), new Cancellation(), events::add);
+        JsonNode sent = ollama.requests.getFirst();
+        assertThat(sent.get("think").isBoolean()).isTrue();
+        assertThat(sent.get("think").asBoolean()).isFalse();
+        assertThat(sent.at("/options/num_predict").asInt()).isEqualTo(40);
+        assertThat(sent.at("/options/num_ctx").asInt()).isEqualTo(16384);
+    }
+
+    @Test
     void cancellingClosesTheConnection_andKeepsWhatHasArrived() throws Exception {
         ollama.script((request, reply) -> reply.sayWords("word ".repeat(2000), Duration.ofMillis(5)));
         Cancellation cancellation = new Cancellation();

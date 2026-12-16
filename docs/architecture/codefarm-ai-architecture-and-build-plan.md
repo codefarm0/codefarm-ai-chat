@@ -151,6 +151,7 @@ These facts drive design decisions below. Re-check them when upgrading Ollama or
 | `llama3.1:8b` memory: 4.9 GiB at 4K, 5.4 at 8K, 6.4 at 16K, 8.5 at 32K | `/api/ps` | Start at 16K context |
 | `llama3.1:8b` generates about 23 tokens per second (19 with other programs running) | Measured at 8K and 16K | Background work must not block interactive chat |
 | Closing the connection stops Ollama. Java's own `HttpClient` doesn't close it when a `WebClient` stream is cancelled, Reactor Netty does | Cancelled a stream against a test server, 2026-12-15 | The adapter sets Reactor Netty explicitly |
+| `deepseek-r1` thinks even with `think: false`, and the thinking counts against `num_predict` | Asked for a title with a limit of 40: empty answer, 2026-12-15 | Thinking models get a higher limit for titles |
 | Thinking arrives in `message.thinking`, separate from `message.content` | `deepseek-r1` stream | Reasoning needs its own stream event and storage part |
 | Spring AI's Ollama `num-ctx` default is 2048 | Spring AI docs | Set it from the model catalog |
 | `ChatModel.stream()` returns tool requests and does not execute them. `ChatClient` auto-executes through an advisor | Spring AI 2.x docs | Use `ChatModel` and own the loop |
@@ -367,10 +368,11 @@ A summary is valid only when `through_message_id` lies on the active branch, so 
 ### Background jobs
 
 ```text
-jobs  id, type, payload (jsonb), status, priority, dedupe_key?, run_after,
-      attempts, max_attempts, locked_at?, locked_by?, last_error,
-      created_at, updated_at
+jobs  id, type, payload (jsonb), dedupe_key, status (queued | running | failed),
+      attempts, max_attempts, run_after, locked_at?, last_error?, created_at
 ```
+
+A finished job is deleted. `attempts` tells two runs of one job apart, so no `locked_by` is needed. A priority comes when a second job type needs one.
 
 ### Projects, documents and chunks
 
@@ -446,7 +448,7 @@ GenerationRunner (virtual thread)            Browser
    |          -> append result -> call the model again (bounded)
    |     no:  continue
    v
-Persist final content and usage -> emit terminal event -> enqueue background jobs
+Persist final content, usage and background jobs -> emit terminal event
 ```
 
 ### Rules
@@ -482,7 +484,7 @@ The machine can usefully run one chat generation at a time.
 | Priority | Work | Behaviour |
 |---|---|---|
 | Interactive | User-visible generations | Runs first. Bounded queue of 4, then rejected with `MODEL_BUSY` |
-| Background | Titles, summaries, memory extraction | Runs only when no interactive work is waiting |
+| Background | Titles, summaries, memory extraction | Runs only when no interactive work is there, and is cancelled when some arrives |
 | Embedding | Ingestion and query embeddings | Uses a separate small permit, because the model is small and fast |
 
 ### Model catalog and routing
@@ -1321,6 +1323,7 @@ volumes:
 | 016–019 | Contract and UI decisions made during Phase B |
 | 020 | Replacing the mock one feature at a time |
 | 021 | One answer at a time, with a short line |
+| 022 | Chat search with Postgres full-text search, by the start of words |
 
 Each ADR records the context, options considered, decision, consequences, and what would justify revisiting it.
 

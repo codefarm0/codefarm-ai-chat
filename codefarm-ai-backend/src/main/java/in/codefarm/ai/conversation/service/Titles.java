@@ -3,7 +3,7 @@ package in.codefarm.ai.conversation.service;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
-/** Names a chat after its first message, until Milestone 3 lets a model do it. */
+/** Names a chat after its first message, until a model has found a title. */
 final class Titles {
 
     private static final int WORDS = 6;

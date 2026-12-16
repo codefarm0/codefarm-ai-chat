@@ -4,7 +4,10 @@ import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
@@ -18,16 +21,65 @@ public class InferenceScheduler {
 
     /** The first one is running. */
     private final List<Ticket> line = new ArrayList<>();
+    /** Set while background work has the model. */
+    private Cancellation background;
+    private boolean closing;
 
     /** Takes a place in the line. The caller must close the ticket, whatever happens. */
-    public synchronized Ticket join() {
-        if (line.size() > MAX_WAITING) {
-            throw new ApiException(ErrorCode.MODEL_BUSY,
-                    "The model is busy with other answers, so nothing was sent. Try again in a moment.");
-        }
+    public Ticket join() {
         Ticket ticket = new Ticket();
-        line.add(ticket);
+        Cancellation interrupted;
+        synchronized (this) {
+            if (line.size() > MAX_WAITING) {
+                throw new ApiException(ErrorCode.MODEL_BUSY,
+                        "The model is busy with other answers, so nothing was sent. Try again in a moment.");
+            }
+            line.add(ticket);
+            interrupted = background;
+        }
+        cancel(interrupted);
         return ticket;
+    }
+
+    /**
+     * Runs work that nobody is waiting for, if the model is idle. An answer that arrives in the
+     * meantime cancels it.
+     *
+     * @return false if the work didn't run, or not to its end. Try again later.
+     */
+    public boolean runIfIdle(Consumer<Cancellation> work) {
+        Cancellation cancellation = new Cancellation();
+        synchronized (this) {
+            if (closing || background != null || !line.isEmpty()) {
+                return false;
+            }
+            background = cancellation;
+        }
+        try {
+            work.accept(cancellation);
+        } finally {
+            synchronized (this) {
+                background = null;
+            }
+        }
+        return !cancellation.isCancelled();
+    }
+
+    @EventListener(ContextClosedEvent.class)
+    void stopBackgroundWork() {
+        Cancellation interrupted;
+        synchronized (this) {
+            closing = true;
+            interrupted = background;
+        }
+        cancel(interrupted);
+    }
+
+    /** Outside the lock, because it closes a connection. */
+    private static void cancel(Cancellation cancellation) {
+        if (cancellation != null) {
+            cancellation.cancel();
+        }
     }
 
     public final class Ticket implements AutoCloseable {

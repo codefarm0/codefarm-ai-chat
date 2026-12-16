@@ -51,6 +51,14 @@ public class Browser {
         return send(HttpMethod.POST, path, json, Map.of());
     }
 
+    public Reply patch(String path, String json) {
+        return send(HttpMethod.PATCH, path, json, Map.of());
+    }
+
+    public Reply delete(String path) {
+        return send(HttpMethod.DELETE, path, null, Map.of());
+    }
+
     public Reply send(HttpMethod method, String path, String json, Map<String, String> headers) {
         var request = mvc.method(method).uri(PREFIX + path);
         if (!cookies.isEmpty()) {

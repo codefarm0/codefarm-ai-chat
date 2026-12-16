@@ -39,6 +39,15 @@ public interface Conversations {
     /** Changes only the status, and keeps whatever was saved of the answer. */
     void endAnswer(UUID messageId, MessageStatus status);
 
+    /** What a title can be made from. Empty if the chat has a title, is temporary, or is gone. */
+    Optional<Untitled> findUntitled(UUID conversationId);
+
+    /** Does nothing if the user has chosen a title in the meantime. */
+    void setGeneratedTitle(UUID conversationId, String title);
+
+    /** @param modelId the model that answered last, so it is probably still in memory */
+    record Untitled(String question, String answer, String modelId) {}
+
     /** @param answering true while an answer is being written */
     record OpenConversation(UUID id, String defaultModelId, UUID activeLeafMessageId, boolean answering) {}
 

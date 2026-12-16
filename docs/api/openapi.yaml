@@ -400,7 +400,9 @@ paths:
       summary: Full-text search over the user's conversation titles and messages
       description: |
         Searches every message in the conversation tree, not only the active branch, plus the
-        title. Temporary chats are left out. Results are ordered by most recently updated.
+        title. Every word must occur somewhere in the chat, at least as the start of a word, so
+        `rebal` finds "rebalancing". Signs are ignored. Temporary chats are left out. Results are
+        ordered by most recently updated.
       parameters:
         - name: q
           in: query
@@ -1142,6 +1144,9 @@ components:
         titleSource:
           type: string
           enum: [default, generated, user]
+          description: |
+            `default` is "New chat", then the first words of the first message. A background job
+            replaces it with a `generated` title soon after the first answer.
         status: { $ref: '#/components/schemas/ConversationStatus' }
         isTemporary: { type: boolean }
         projectId: { type: [string, 'null'], format: uuid }

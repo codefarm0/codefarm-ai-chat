@@ -60,6 +60,28 @@ class InferenceSchedulerTest {
     }
 
     @Test
+    void backgroundWorkRunsOnlyWhenIdle_andGivesWayToAnAnswer() {
+        assertThat(scheduler.runIfIdle(cancellation -> {
+            assertThat(scheduler.runIfIdle(second -> {})).as("two at once").isFalse();
+        })).isTrue();
+
+        List<InferenceScheduler.Ticket> answer = new ArrayList<>();
+        assertThat(scheduler.runIfIdle(cancellation -> {
+            answer.add(scheduler.join());
+            assertThat(cancellation.isCancelled()).isTrue();
+            assertThat(answer.getFirst().ahead()).isZero();
+        })).isFalse();
+
+        assertThat(scheduler.runIfIdle(cancellation -> {
+            throw new AssertionError("an answer is running");
+        })).isFalse();
+        answer.getFirst().close();
+        assertThat(scheduler.runIfIdle(cancellation -> {})).isTrue();
+        scheduler.stopBackgroundWork();
+        assertThat(scheduler.runIfIdle(cancellation -> {})).isFalse();
+    }
+
+    @Test
     void waitingCanBeCancelled() throws Exception {
         scheduler.join();
         var waiting = scheduler.join();

@@ -15,6 +15,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useSignOut } from '../auth/useSignOut'
 import { ConversationMenu } from '../conversations/ConversationMenu'
+import { LoadMore } from '../conversations/LoadMore'
 import { ProjectDialog } from '../projects/ProjectDialog'
 import { ariaKeys, isMac } from '../shortcuts/shortcuts'
 import { useShortcutsStore } from '../shortcuts/store'
@@ -122,7 +123,7 @@ function Projects({ onNavigate }: { onNavigate?: () => void }) {
 export function Sidebar({ onClose }: { onClose?: () => void }) {
   const conversations = useConversations()
   const [query, setQuery] = useState('')
-  const groups = groupConversations(conversations.data?.items ?? [])
+  const groups = groupConversations(conversations.data ?? [])
   const mac = isMac()
   const searching = query.trim().length > 0
 
@@ -179,12 +180,12 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
             </div>
             <Projects onNavigate={onClose} />
             {conversations.isLoading && <p className="px-2.5 text-sm text-muted-foreground">Loading chats…</p>}
-            {conversations.isError && (
+            {conversations.isError && !conversations.data && (
               <p role="alert" className="px-2.5 text-sm text-danger-foreground">
                 Couldn’t load chats.
               </p>
             )}
-            {conversations.data && conversations.data.items.length === 0 && <p className="px-2.5 text-sm text-muted-foreground">No chats yet.</p>}
+            {conversations.data?.length === 0 && <p className="px-2.5 text-sm text-muted-foreground">No chats yet.</p>}
             {groups.map((group) => (
               <section key={group.label} aria-labelledby={`group-${group.label}`} className="flex flex-col gap-0.5">
                 <h2 id={`group-${group.label}`} className="px-2.5 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -214,6 +215,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
                 </ul>
               </section>
             ))}
+            <LoadMore query={conversations} />
           </>
         )}
       </div>

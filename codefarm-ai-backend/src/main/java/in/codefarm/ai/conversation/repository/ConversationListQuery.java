@@ -64,6 +64,18 @@ public class ConversationListQuery {
                 .list();
     }
 
+    /** Those of the chats that belong to the user, in no particular order. */
+    public List<Row> findAll(UUID userId, List<UUID> conversationIds) {
+        if (conversationIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql(SELECT + " AND c.id IN (:ids)")
+                .param("userId", userId)
+                .param("ids", conversationIds)
+                .query(ConversationListQuery::toRow)
+                .list();
+    }
+
     private static Row toRow(ResultSet rs, int rowNumber) throws SQLException {
         ConversationEntity conversation = new ConversationEntity(
                 rs.getObject("id", UUID.class),

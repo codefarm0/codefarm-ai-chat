@@ -113,7 +113,7 @@ public class AnswerService {
                     model.maxPromptTokens()));
             generations.insertQueued(turn.generationId(), userId, conversation.id(), turn.assistantMessageId(), model,
                     request.estimatedPromptTokens());
-            job = new Job(turn.generationId(), turn.assistantMessageId(), request);
+            job = new Job(turn.generationId(), conversation.id(), turn.assistantMessageId(), request);
             ticket = scheduler.join();
         }
     }

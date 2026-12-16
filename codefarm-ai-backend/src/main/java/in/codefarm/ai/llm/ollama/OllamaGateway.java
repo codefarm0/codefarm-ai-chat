@@ -99,10 +99,15 @@ class OllamaGateway implements LLMGateway {
         var options = OllamaChatOptions.builder()
                 .model(model.runtimeModel())
                 .numCtx(model.contextWindow())
-                .numPredict(model.maxOutputTokens())
+                .numPredict(request.maxOutputTokens())
                 .keepAlive(model.keepAlive());
         if (model.can(ModelCapability.THINKING)) {
-            options.enableThinking();
+            // Said either way, because Ollama lets such a model think unless told not to.
+            if (request.thinking()) {
+                options.enableThinking();
+            } else {
+                options.disableThinking();
+            }
         }
         return new Prompt(request.messages().stream().map(OllamaGateway::toSpringMessage).toList(), options.build());
     }

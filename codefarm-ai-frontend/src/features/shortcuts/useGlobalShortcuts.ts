@@ -1,8 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
-import { queryKeys } from '@/api/queries'
-import type { ConversationPage } from '@/api/types'
+import { conversationsQuery } from '@/api/queries'
 import { adjacentChat, isMac, matchShortcut } from './shortcuts'
 import { COMPOSER_ID, SEARCH_ID, useShortcutsStore } from './store'
 
@@ -66,7 +65,7 @@ export function useGlobalShortcuts({ openMenu }: { openMenu: () => void }) {
           // Read the route and the list now, not from the last render: a second press can
           // arrive before React has re-rendered after the first one navigated.
           const current = /^\/c\/([^/]+)/.exec(window.location.pathname)?.[1]
-          const ids = queryClient.getQueryData<ConversationPage>(queryKeys.conversations('active'))?.items.map((c) => c.id) ?? []
+          const ids = queryClient.getQueryData(conversationsQuery().queryKey)?.pages.flatMap((page) => page.items.map((c) => c.id)) ?? []
           const next = adjacentChat(ids, current, id === 'nextChat' ? 1 : -1)
           if (next) {
             e.preventDefault()

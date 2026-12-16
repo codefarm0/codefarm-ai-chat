@@ -29,8 +29,8 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | 0 Foundation | Compose, Spring Boot skeleton, contract tests, health | [Doc](milestones/M0-foundation.md). 24 backend + 166 web + 140 e2e tests. ADRs 001–004, 020 |
 | ✅ | 1 Accounts and conversations | Login, persisted chats, stubbed reply that streams | [Doc](milestones/M1-accounts-and-conversations.md). 54 backend + 172 web + 140 mock e2e + 12 real e2e tests. ADRs 008, 009, 011 |
 | ✅ | 2 Streaming assistant | Real Ollama answers, stop, retry, one answer at a time | [Doc](milestones/M2-streaming-assistant.md). 75 backend + 172 web + 140 mock e2e + 20 real e2e tests. ADRs 006, 021 |
-| ⬜ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | Next |
-| ⬜ | 4 Branching and model controls | Edit/regenerate siblings, model picker, reasoning | |
+| ✅ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | [Doc](milestones/M3-everyday-chat.md). 109 backend + 174 web + 140 mock e2e + 30 real e2e tests. ADRs 010, 022 |
+| ⬜ | 4 Branching and model controls | Edit/regenerate siblings, model picker, reasoning | Next |
 | ⬜ | 5 Context engine | Budgets, summaries, context manifest | |
 | ⬜ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | |
 | ⬜ | 7 Grounded answers and projects | Citations, projects, retrieval evals | |
@@ -40,9 +40,23 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 3 Everyday chat experience
+## Current milestone: 4 Branching and model controls
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>3 Everyday chat experience checklist (done)</summary>
+
+- [x] Rename, archive, restore, delete; deleting stops a running answer
+- [x] Sidebar and archive load older chats 30 at a time
+- [x] Full-text search over titles and all messages, the user's own only
+- [x] Export to Markdown and JSON
+- [x] Job queue: retries, dedupe, crash recovery, metrics at `/actuator/metrics/codefarm.jobs`
+- [x] Titles written while the model is idle; an answer interrupts them
+- [x] Titles checked with all four real models, a killed server and no Ollama
+- [x] ADRs 010 and 022; milestone doc `milestones/M3-everyday-chat.md`
+
+</details>
 
 <details>
 <summary>2 Streaming assistant checklist (done)</summary>
@@ -196,3 +210,5 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-15 | Milestone 2 done. Answers come from Ollama through Spring AI 2.0.3. The fake model is gone; tests use a stand-in that speaks Ollama's protocol |
 | 2026-12-15 | Cancelling a `WebClient` stream doesn't close the connection with Java's own HTTP client, so the model kept writing. The adapter now uses Reactor Netty (ADR 006) |
 | 2026-12-15 | Spring Boot stays on 4.1 and Spring AI on 2.0 for now, as decided in the plan. Both have newer releases |
+| 2026-12-15 | Milestone 3 done. Rename, archive, delete, search and export are real. A job queue in Postgres names chats (ADR 010) |
+| 2026-12-15 | `deepseek-r1` ignores `think: false`, so thinking models get more room for a title |

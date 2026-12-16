@@ -117,6 +117,22 @@ class ConversationTurns implements Conversations {
     }
 
     @Override
+    public Optional<Untitled> findUntitled(UUID conversationId) {
+        return conversations.findLeafOfUntitled(conversationId).map(leaf -> {
+            List<MessageEntity> thread = messages.threadTo(leaf).stream().map(MessageRepository.ThreadRow::message).toList();
+            return new Untitled(
+                    ContentPart.plainText(thread.getFirst().content()),
+                    ContentPart.plainText(thread.get(1).content()),
+                    thread.getLast().modelId());
+        });
+    }
+
+    @Override
+    public void setGeneratedTitle(UUID conversationId, String title) {
+        conversations.setGeneratedTitle(conversationId, title);
+    }
+
+    @Override
     public void updateAnswer(UUID messageId, List<ContentPart> content, MessageStatus status) {
         messages.update(messageId, content, status);
     }

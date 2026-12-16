@@ -2,7 +2,16 @@ package in.codefarm.ai.llm;
 
 import java.util.List;
 
-public record LLMRequest(Model model, List<LLMMessage> messages) {
+/**
+ * @param maxOutputTokens where the answer is cut off
+ * @param thinking whether a model that can think may do so
+ */
+public record LLMRequest(Model model, List<LLMMessage> messages, int maxOutputTokens, boolean thinking) {
+
+    /** With everything the model can do. */
+    public LLMRequest(Model model, List<LLMMessage> messages) {
+        this(model, messages, model.maxOutputTokens(), true);
+    }
 
     /** A rough estimate, at four characters per token. */
     public int estimatedPromptTokens() {
