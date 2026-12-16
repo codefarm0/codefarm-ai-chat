@@ -21,8 +21,4 @@ public record Model(
     public boolean can(ModelCapability capability) {
         return capabilities.contains(capability);
     }
-
-    public int maxPromptTokens() {
-        return contextWindow - maxOutputTokens;
-    }
 }

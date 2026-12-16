@@ -1233,8 +1233,9 @@ export interface components {
             assistantId?: string | null;
             options?: components["schemas"]["GenerationOptions"] | null;
             /**
-             * @description `suspected` when Ollama counted far fewer prompt tokens than were estimated, which
-             *     means it silently cut the prompt. Null until the prompt has been counted.
+             * @description `suspected` when Ollama's own token count shows that it silently cut the prompt: more
+             *     than the window leaves for a prompt, or half of the window although more was sent.
+             *     Null until the prompt has been counted.
              * @enum {string|null}
              */
             truncation?: "none" | "suspected" | null;
@@ -1253,7 +1254,7 @@ export interface components {
         ContextLayer: {
             kind: components["schemas"]["ContextLayerKind"];
             tokens: number;
-            /** @description Items used, for example messages or passages */
+            /** @description Items used, for example messages or passages. For the summary, the messages it stands for */
             included?: number;
             /** @description Items that could have been used */
             available?: number;

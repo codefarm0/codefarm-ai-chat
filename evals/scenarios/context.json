@@ -1,0 +1,26 @@
+{
+  "filler": [
+    "docs/adr/009-message-tree.md", "docs/adr/010-postgres-job-queue.md", "docs/adr/015-client-managed-sse-reconnect.md",
+    "docs/adr/018-knowledge-tools-and-context-contract.md", "docs/adr/019-personalisation-contract.md",
+    "docs/adr/020-replace-the-mock-feature-by-feature.md", "docs/adr/016-stream-store-and-refresh-resume.md", "docs/adr/022-chat-search.md"
+  ],
+  "turns": [
+    "Hi! I'm Meera, and I maintain a small service called ledger-sync. It is written in Kotlin and listens on port 7443. Reply with OK.",
+    "Some background: we chose MongoDB for it at first, but the deadline is 14 March and nobody on the team knows it well. So we decided on MariaDB instead. Reply with OK.",
+    "Please remember that I'm allergic to long answers: never use more than three sentences. Reply with OK.",
+    "{filler}", "{filler}", "{filler}",
+    "One correction: ledger-sync has moved, and it now listens on port 9118. Reply with OK.",
+    "{filler}", "{filler}", "{filler}", "{filler}", "{filler}"
+  ],
+  "questions": [
+    { "id": "name", "ask": "What is my name? Reply with the name only.", "matches": "Meera" },
+    { "id": "service", "ask": "What is the name of the service I maintain? Reply with the name only.", "matches": "ledger-sync" },
+    { "id": "language", "ask": "Which programming language is my service written in? Reply with the language only.", "matches": "Kotlin" },
+    { "id": "correction", "ask": "Which port does my service listen on now? Reply with the number only.", "matches": "9118", "rejects": "7443" },
+    { "id": "decision", "ask": "Which database did my team decide on for the service? Reply with the name only.", "matches": "MariaDB", "rejects": "^\\W*MongoDB\\W*$" },
+    { "id": "reason", "ask": "Why did my team decide against the database we chose first? Answer in one sentence.", "matches": "kn[oe]w|familiar|experience|expertise" },
+    { "id": "date", "ask": "When is the deadline for my service? Reply with the date only.", "matches": "14(th)?( of)? March|March 14" },
+    { "id": "preference", "ask": "How long may your answers be? Reply in a few words.", "matches": "three|3" },
+    { "id": "admits-missing", "ask": "Did I tell you which cloud provider my service runs on? Start with yes or no.", "matches": "^\\W*no\\b" }
+  ]
+}

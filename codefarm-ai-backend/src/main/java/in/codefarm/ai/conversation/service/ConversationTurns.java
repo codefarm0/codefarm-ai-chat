@@ -126,8 +126,15 @@ class ConversationTurns implements Conversations {
     @Override
     public List<HistoryMessage> history(UUID messageId) {
         return messages.threadTo(messageId).stream()
-                .map(row -> new HistoryMessage(row.message().role(), ContentPart.plainText(row.message().content())))
+                .map(row -> new HistoryMessage(
+                        row.message().id(), row.message().conversationId(), row.message().role(), ContentPart.plainText(row.message().content())))
                 .toList();
+    }
+
+    @Override
+    public Optional<ActiveBranch> activeBranch(UUID conversationId) {
+        return conversations.findLeaf(conversationId)
+                .flatMap(leaf -> messages.findModelId(leaf).map(modelId -> new ActiveBranch(modelId, history(leaf))));
     }
 
     @Override

@@ -19,7 +19,10 @@ export const LAYERS: Record<ContextLayerKind, { name: string; swatch: string; un
 
 export function layerDetail(layer: ContextLayer, promptVersion?: string | null): string {
   if (layer.kind === 'system_instructions') return promptVersion?.replace(/^system\//, '') ?? ''
-  if (layer.kind === 'summary') return layer.tokens === 0 ? 'not needed yet' : ''
+  if (layer.kind === 'summary') {
+    if (layer.tokens === 0) return 'not needed yet'
+    return layer.included ? `of ${layer.included} ${layer.included === 1 ? 'message' : 'messages'}` : ''
+  }
   if (layer.included === undefined) return ''
   if (layer.available !== undefined) return layer.available === 0 ? 'none yet' : `${layer.included} of ${layer.available}`
   if (layer.included === 0) return 'none used'

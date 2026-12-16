@@ -6,12 +6,16 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 
 /**
  * {@code ./gradlew bootTestRun}: the application with an empty Postgres and a stand-in for Ollama.
- * Used by {@code pnpm e2e:real}. Some words in a question choose what happens.
+ * Used by {@code pnpm e2e:real}, and with real models by {@code pnpm eval:context}. Some words in a question choose what happens.
  */
 public class TestCodefarmAiApplication {
 
@@ -27,17 +31,42 @@ public class TestCodefarmAiApplication {
             The answer came from `%s`, and these are its last words.""";
 
     public static void main(String[] args) {
+        // The evaluations need real models, but not your database.
+        if ("true".equals(System.getenv("REAL_OLLAMA"))) {
+            SpringApplication.from(CodefarmAiApplication::main).with(PostgresConfiguration.class, SmallWindow.class).run(args);
+            return;
+        }
         StubOllama ollama = new StubOllama(TestCodefarmAiApplication::answer);
         System.setProperty("codefarm.ollama.base-url", ollama.url().toString());
         SpringApplication.from(CodefarmAiApplication::main).with(PostgresConfiguration.class).run(args);
     }
 
+    /** Every budget is a share of the window. With a small one, a chat outgrows it after minutes instead of an hour. */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class SmallWindow {
+
+        @Bean
+        ApplicationRunner shrinkWindows(JdbcClient jdbc) {
+            return args -> jdbc.sql("UPDATE models SET context_window = 6144, max_output_tokens = 768").update();
+        }
+    }
+
     private static void answer(JsonNode request, StubOllama.Reply reply) throws IOException, InterruptedException {
         JsonNode messages = request.get("messages");
         String question = messages.get(messages.size() - 1).get("content").asString();
+        // About what a real model would count.
+        int tokens = 0;
+        for (JsonNode message : messages) {
+            tokens += message.get("content").asString().length() / 4;
+        }
+        if (question.startsWith("Below is the older part")) {
+            reply.say("- Notes from the stub");
+            reply.done("stop", tokens, 6);
+            return;
+        }
         if (question.startsWith("Write a title")) {
             reply.say("\"A title from the stub\"");
-            reply.done("stop", 40, 6);
+            reply.done("stop", tokens, 6);
             return;
         }
         int questions = 0;
@@ -63,6 +92,6 @@ public class TestCodefarmAiApplication {
         for (int i = 0; i < repeat; i++) {
             reply.sayWords(REPLY.formatted(questions, request.get("model").asString()) + (i + 1 < repeat ? "\n\n" : ""), pause);
         }
-        reply.done("stop", 40, 60 * repeat);
+        reply.done("stop", tokens, 60 * repeat);
     }
 }

@@ -27,6 +27,7 @@ describe('context', () => {
     expect(layerDetail(manifest.layers[0]!, 'system/general@v3')).toBe('general@v3')
     expect(layerDetail(manifest.layers[1]!)).toBe('4 of 6')
     expect(layerDetail(manifest.layers[2]!)).toBe('not needed yet')
+    expect(layerDetail({ kind: 'summary', tokens: 900, included: 24 })).toBe('of 24 messages')
     expect(layerDetail({ kind: 'document_passages', tokens: 0, included: 0 })).toBe('none used')
     expect(layerDetail({ kind: 'document_passages', tokens: 530, included: 1 })).toBe('1 passage')
   })

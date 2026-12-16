@@ -329,7 +329,7 @@ function seed(db: Db) {
           { kind: 'summary', tokens: 0 },
         ],
       },
-      promptVersion: 'system/general@v3',
+      promptVersion: 'system/general@v1',
       options: { runtimeModel: 'deepseek-r1:latest', numCtx: 16384, keepAlive: '10m' },
       truncation: 'none',
       queuedAt: minutesAgo(13 - i),

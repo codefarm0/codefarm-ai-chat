@@ -69,6 +69,9 @@ public interface ConversationRepository extends Repository<ConversationEntity, U
             """)
     Optional<UUID> findLeafOfUntitled(UUID id);
 
+    @Query("SELECT active_leaf_message_id FROM conversations WHERE id = :id AND active_leaf_message_id IS NOT NULL")
+    Optional<UUID> findLeaf(UUID id);
+
     /** Messages and generations go with it. */
     @Modifying
     @Query("DELETE FROM conversations WHERE id = :id AND user_id = :userId")

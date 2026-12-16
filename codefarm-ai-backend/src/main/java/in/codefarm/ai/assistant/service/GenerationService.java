@@ -8,9 +8,11 @@ import in.codefarm.ai.assistant.entity.GenerationEntity;
 import in.codefarm.ai.assistant.repository.GenerationRepository;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
+import in.codefarm.ai.context.ContextManifest;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class GenerationService {
@@ -18,8 +20,10 @@ public class GenerationService {
     private final GenerationRepository generations;
     private final GenerationStreams streams;
     private final GenerationRunner runner;
+    private final JsonMapper json;
 
-    GenerationService(GenerationRepository generations, GenerationStreams streams, GenerationRunner runner) {
+    GenerationService(GenerationRepository generations, GenerationStreams streams, GenerationRunner runner, JsonMapper json) {
+        this.json = json;
         this.runner = runner;
         this.generations = generations;
         this.streams = streams;
@@ -62,7 +66,7 @@ public class GenerationService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "This answer doesn't exist."));
     }
 
-    private static GenerationResponse toResponse(GenerationEntity g) {
+    private GenerationResponse toResponse(GenerationEntity g) {
         Usage usage = g.promptTokens() == null
                 ? null
                 : Usage.of(g.promptTokens(), g.completionTokens(), g.estimatedPromptTokens(),
@@ -71,7 +75,8 @@ public class GenerationService {
                 ? null
                 : new GenerationResponse.Options(g.runtimeModel(), g.numCtx(), g.keepAlive());
         return new GenerationResponse(g.id(), g.conversationId(), g.assistantMessageId(), g.modelId(), g.status(),
-                g.finishReason(), g.errorCode(), g.errorDetail(), options, g.truncation(), usage,
+                g.finishReason(), g.errorCode(), g.errorDetail(),
+                g.manifest() == null ? null : json.readValue(g.manifest(), ContextManifest.class), g.promptVersion(), options, g.truncation(), usage,
                 g.queuedAt(), g.startedAt(), g.firstTokenAt(), g.completedAt());
     }
 }

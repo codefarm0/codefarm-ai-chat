@@ -1,0 +1,102 @@
+package in.codefarm.ai.context.service;
+
+import in.codefarm.ai.context.AssembledContext;
+import in.codefarm.ai.context.ContextManifest;
+import in.codefarm.ai.context.ContextManifest.Kind;
+import in.codefarm.ai.context.ContextManifest.Layer;
+import in.codefarm.ai.llm.LLMMessage;
+import in.codefarm.ai.llm.LLMMessage.Role;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Chooses what goes into a prompt. The same input always gives the same prompt, which also lets Ollama
+ * reuse the beginning it has read before.
+ *
+ * @param customInstructions empty if there are none
+ * @param earlier the branch before the question, with blank messages where an answer failed
+ */
+record ContextAssembler(
+        TokenBudget budget, TokenCounter counter, String customInstructions, List<LLMMessage> earlier, LLMMessage question) {
+
+    /** @param covered how many messages of {@code earlier} it stands for */
+    record Summary(int covered, String text) {}
+
+    /**
+     * The whole chat if it fits. Otherwise the summary that covers least and still makes it fit, so
+     * that as much as possible stays word for word. Empty if nothing fits.
+     */
+    Optional<AssembledContext> assemble(List<Summary> summaries) {
+        AssembledContext whole = build(null, 0);
+        if (fits(whole)) {
+            return Optional.of(whole);
+        }
+        return summaries.stream()
+                .sorted(Comparator.comparingInt(Summary::covered))
+                .map(summary -> build(summary, summary.covered()))
+                .filter(this::fits)
+                .findFirst();
+    }
+
+    /** For when no summary could be written: an answer that has forgotten something is better than none. */
+    AssembledContext assembleWithoutOldest() {
+        for (int from = 1; from < earlier.size(); from++) {
+            if (earlier.get(from).role() == Role.USER) {
+                AssembledContext context = build(null, from);
+                if (fits(context)) {
+                    return context;
+                }
+            }
+        }
+        return build(null, earlier.size());
+    }
+
+    /** Whether the question could be sent with a full summary and nothing else. */
+    boolean questionFits() {
+        return tokensForMessages() >= 0;
+    }
+
+    /** What is left for earlier messages next to a full summary. */
+    int tokensForMessages() {
+        return budget.prompt() - budget.summary() - build(null, earlier.size()).manifest().estimatedPromptTokens();
+    }
+
+    private boolean fits(AssembledContext context) {
+        return context.manifest().estimatedPromptTokens() <= budget.prompt();
+    }
+
+    private AssembledContext build(Summary summary, int from) {
+        String custom = Prompts.customInstructions(customInstructions);
+        String notes = summary == null ? "" : Prompts.earlierConversation(summary.text());
+        List<LLMMessage> recent = earlier.subList(from, earlier.size()).stream().filter(m -> !m.text().isBlank()).toList();
+
+        double systemUnits = TokenCounter.UNITS_PER_PROMPT + TokenCounter.UNITS_PER_MESSAGE + TokenCounter.units(Prompts.GENERAL);
+        double customUnits = TokenCounter.units(custom);
+        double questionUnits = TokenCounter.units(question);
+        double recentUnits = recent.stream().mapToDouble(TokenCounter::units).sum();
+        double notesUnits = TokenCounter.units(notes);
+        List<Layer> layers = List.of(
+                new Layer(Kind.SYSTEM_INSTRUCTIONS, counter.tokens(systemUnits), null, null),
+                new Layer(Kind.CUSTOM_INSTRUCTIONS, counter.tokens(customUnits), custom.isEmpty() ? 0 : 1, null),
+                new Layer(Kind.CURRENT_REQUEST, counter.tokens(questionUnits), null, null),
+                new Layer(Kind.RECENT_MESSAGES, counter.tokens(recentUnits), recent.size(), written(earlier)),
+                new Layer(Kind.SUMMARY, counter.tokens(notesUnits), summary == null ? 0 : written(earlier.subList(0, from)), null));
+
+        List<LLMMessage> messages = new ArrayList<>();
+        // One system message, because some chat formats have room for only one.
+        messages.add(new LLMMessage(Role.SYSTEM, Prompts.GENERAL + custom + notes));
+        messages.addAll(recent);
+        messages.add(question);
+        return new AssembledContext(
+                List.copyOf(messages),
+                new ContextManifest(budget.window(), layers.stream().mapToInt(Layer::tokens).sum(), budget.output(), layers),
+                Prompts.GENERAL_VERSION,
+                systemUnits + customUnits + questionUnits + recentUnits + notesUnits);
+    }
+
+    private static int written(List<LLMMessage> messages) {
+        return (int) messages.stream().filter(m -> !m.text().isBlank()).count();
+    }
+}
