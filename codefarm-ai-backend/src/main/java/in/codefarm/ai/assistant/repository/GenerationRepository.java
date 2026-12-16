@@ -4,6 +4,7 @@ import in.codefarm.ai.assistant.GenerationStatus;
 import in.codefarm.ai.assistant.Truncation;
 import in.codefarm.ai.assistant.entity.GenerationEntity;
 import in.codefarm.ai.common.ErrorCode;
+import in.codefarm.ai.context.AssembledContext;
 import in.codefarm.ai.llm.LLMEvent;
 import in.codefarm.ai.llm.Model;
 import java.time.Instant;
@@ -14,29 +15,31 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.json.JsonMapper;
 
 @Repository
 public class GenerationRepository {
 
     private final JdbcClient jdbc;
+    private final JsonMapper json;
 
-    public GenerationRepository(JdbcClient jdbc) {
+    public GenerationRepository(JdbcClient jdbc, JsonMapper json) {
         this.jdbc = jdbc;
+        this.json = json;
     }
 
-    public void insertQueued(UUID id, UUID userId, UUID conversationId, UUID answerId, Model model, int estimatedPromptTokens) {
+    public void insertQueued(UUID id, UUID userId, UUID conversationId, UUID answerId, Model model) {
         jdbc.sql("""
                         INSERT INTO generations (id, user_id, conversation_id, assistant_message_id, model_id, status,
-                                                 estimated_prompt_tokens, runtime_model, num_ctx, keep_alive, queued_at)
+                                                 runtime_model, num_ctx, keep_alive, queued_at)
                         VALUES (:id, :userId, :conversationId, :answerId, :modelId, 'QUEUED',
-                                :estimate, :runtimeModel, :numCtx, :keepAlive, now())
+                                :runtimeModel, :numCtx, :keepAlive, now())
                         """)
                 .param("id", id)
                 .param("userId", userId)
                 .param("conversationId", conversationId)
                 .param("answerId", answerId)
                 .param("modelId", model.id())
-                .param("estimate", estimatedPromptTokens)
                 .param("runtimeModel", model.runtimeModel())
                 .param("numCtx", model.contextWindow())
                 .param("keepAlive", model.keepAlive())
@@ -44,7 +47,7 @@ public class GenerationRepository {
     }
 
     public Optional<GenerationEntity> findByIdAndUserId(UUID id, UUID userId) {
-        return jdbc.sql("SELECT * FROM generations WHERE id = :id AND user_id = :userId")
+        return jdbc.sql("SELECT *, CAST(context_manifest AS text) AS manifest FROM generations WHERE id = :id AND user_id = :userId")
                 .param("id", id)
                 .param("userId", userId)
                 .query(GenerationEntity.class)
@@ -52,8 +55,16 @@ public class GenerationRepository {
     }
 
     /** Returns false if it no longer exists. */
-    public boolean markStarted(UUID id, Instant at) {
-        return jdbc.sql("UPDATE generations SET status = 'RUNNING', started_at = :at WHERE id = :id")
+    public boolean markStarted(UUID id, Instant at, AssembledContext context) {
+        return jdbc.sql("""
+                        UPDATE generations
+                        SET status = 'RUNNING', started_at = :at, estimated_prompt_tokens = :estimate,
+                            prompt_version = :promptVersion, context_manifest = CAST(:manifest AS jsonb)
+                        WHERE id = :id
+                        """)
+                .param("estimate", context.manifest().estimatedPromptTokens())
+                .param("promptVersion", context.promptVersion())
+                .param("manifest", json.writeValueAsString(context.manifest()))
                 .param("id", id)
                 .param("at", utc(at))
                 .update() == 1;

@@ -32,7 +32,7 @@ Four questions needed an answer before any UI code: how the browser follows a fi
 
 **The server decides when an approval expires.** The browser's countdown only displays `expiresAt`. Edited arguments are validated by the server and echoed on `tool_call_started`, so the stream shows what really ran, not what was first asked.
 
-**The context manifest is stored with the generation.** The panel displays it and never recomputes it. `truncation` is `suspected` when Ollama counts fewer than 80% of the estimated prompt tokens, because Ollama doesn't report an error when it cuts a prompt.
+**The context manifest is stored with the generation.** The panel displays it and never recomputes it. (Since Milestone 5, [ADR 024](024-context-engine.md) decides when `truncation` is suspected.) `truncation` is `suspected` when Ollama counts fewer than 80% of the estimated prompt tokens, because Ollama doesn't report an error when it cuts a prompt.
 
 **Citations are a Markdown plugin.** A remark plugin turns `[n]` into a chip in text nodes only. Code is untouched, and a marker with no matching source stays as plain text.
 

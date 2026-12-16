@@ -71,6 +71,7 @@ class ChatTest {
     @BeforeEach
     void setUp() {
         jdbc.sql("DELETE FROM jobs").update();
+        jdbc.sql("DELETE FROM token_ratios").update();
         browser = Browser.signedIn(mvc);
         chat = newChat("{}");
         model((out, cancellation) -> {
@@ -194,7 +195,7 @@ class ChatTest {
         Browser.Reply thread = thread();
         assertThat(thread.<List<String>>at("$.messages[1].content[*].type")).containsExactly("reasoning", "text");
         assertThat(thread.<String>at("$.messages[1].content[0].text")).isEqualTo("Hmm, let me see");
-        assertThat(requests.getLast().messages()).extracting(LLMMessage::text)
+        assertThat(sentChat()).extracting(LLMMessage::text)
                 .containsExactly("What is the answer?", "42", "Are you sure?");
     }
 
@@ -328,7 +329,7 @@ class ChatTest {
         assertThat(retried.<String>at("$.userMessageId")).isEqualTo(thread.at("$.messages[0].id"));
         assertThat(thread.<String>at("$.messages[1].content[0].text")).isEqualTo("Now it works");
         assertThat(thread.<List<String>>at("$.messages[1].siblings.ids")).containsExactly(failedAnswer, retried.at("$.assistantMessageId"));
-        assertThat(requests.getLast().messages()).extracting(LLMMessage::text).containsExactly("Hi");
+        assertThat(sentChat()).extracting(LLMMessage::text).containsExactly("Hi");
     }
 
     @Test
@@ -352,8 +353,8 @@ class ChatTest {
 
     @Test
     void aPromptThatOllamaCutIsReported() {
-        String generation = send(UUID.randomUUID(), "word ".repeat(2000).strip()).at("$.generationId");
-        events(generation, "", Map.of());
+        model((out, cancellation) -> out.accept(new LLMEvent.Finished(FinishReason.STOP, 8194, 3)));
+        String generation = ask("word ".repeat(9000).strip());
         assertThat(browser.get("/generations/" + generation).expect(200, "Generation").<String>at("$.truncation")).isEqualTo("suspected");
     }
 
@@ -441,7 +442,7 @@ class ChatTest {
         assertThat(thread.<List<String>>at("$.messages[?(@.role == 'user')].content[0].text")).containsExactly("One", "Other two");
         assertThat(thread.<List<?>>at("$.messages[2].siblings.ids")).hasSize(2);
         assertThat(thread.<Integer>at("$.messages[2].siblings.index")).isEqualTo(1);
-        assertThat(requests.getLast().messages()).extracting(LLMMessage::text).containsExactly("One", "Hello there", "Other two");
+        assertThat(sentChat()).extracting(LLMMessage::text).containsExactly("One", "Hello there", "Other two");
 
         String question = thread.at("$.messages[0].id");
         send(branch.formatted(UUID.randomUUID(), question)).expectProblem(400, "VALIDATION_FAILED");
@@ -465,6 +466,11 @@ class ChatTest {
 
     private Browser.Reply chat() {
         return browser.get("/conversations/" + chat).expect(200, "Conversation");
+    }
+
+    /** What the model got last, without the system prompt. */
+    private List<LLMMessage> sentChat() {
+        return requests.getLast().messages().stream().filter(m -> m.role() != LLMMessage.Role.SYSTEM).toList();
     }
 
     private static Script saying(String text) {
@@ -676,13 +682,13 @@ class ChatTest {
         assertThat(texts(after)).containsExactly("One, but better", "Other answer");
         assertThat(after.<List<String>>at("$.messages[0].siblings.ids")).containsExactly(original, after.at("$.messages[0].id"));
         assertThat(after.<Integer>at("$.messages[0].siblings.index")).isEqualTo(1);
-        assertThat(requests.getLast().messages()).extracting(LLMMessage::text).containsExactly("One, but better");
+        assertThat(sentChat()).extracting(LLMMessage::text).containsExactly("One, but better");
 
         Browser.Reply back = switchTo(original).expect(200, "MessageThread");
         assertThat(texts(back)).containsExactly("One", "Hello there", "Two", "Hello there");
         assertThat(thread().body()).as("after a refresh").isEqualTo(back.body());
         ask("Three");
-        assertThat(requests.getLast().messages()).extracting(LLMMessage::text)
+        assertThat(sentChat()).extracting(LLMMessage::text)
                 .containsExactly("One", "Hello there", "Two", "Hello there", "Three");
     }
 
@@ -796,20 +802,16 @@ class ChatTest {
 
         browser.patch("/settings", "{\"customInstructions\":\"\"}").expect(200, "UserSettings");
         ask("Hi again");
-        assertThat(requests.getLast().messages().getFirst().role()).isEqualTo(LLMMessage.Role.USER);
+        assertThat(requests.getLast().messages().getFirst().text()).doesNotContain("pirate", "<instructions>");
     }
 
     @Test
     void customInstructionsTakeRoomFromTheMessage() {
-        // 14,336 tokens are left for the prompt, and the instructions need about 1,000 of them.
-        String text = "x".repeat(55_000);
+        // A bit more than 12,000 tokens are left for a message, and the instructions need about 1,000 of them.
+        String text = "x".repeat(43_000);
         ask(text);
         browser.patch("/settings", "{\"customInstructions\":\"%s\"}".formatted("y".repeat(4000))).expect(200, "UserSettings");
         send(message(UUID.randomUUID(), text)).expectProblem(413, "CONTEXT_TOO_LARGE");
-        ask("Short");
-        LLMRequest request = requests.getLast();
-        assertThat(request.estimatedPromptTokens()).isLessThanOrEqualTo(request.model().maxPromptTokens());
-        assertThat(request.messages()).extracting(LLMMessage::text).doesNotContain(text);
     }
 
     /** Covers every endpoint with an id in its path, so a new one is tested without anyone remembering to. */

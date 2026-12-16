@@ -8,7 +8,7 @@ import { plainText } from './search'
 export function promptVersionFor(assistantId: string | null): string {
   if (assistantId === ASSISTANT_TUTOR_ID) return 'system/tutor@v1'
   if (assistantId === ASSISTANT_COACH_ID) return 'system/interview-coach@v1'
-  return 'system/general@v3'
+  return 'system/general@v1'
 }
 
 const PASSAGE_TOKENS = 530
@@ -65,9 +65,11 @@ export function buildManifest(db: Db, generation: Generation, scenario: string):
   }
 }
 
-/** Far fewer tokens counted than estimated means the runtime silently cut the prompt. */
-export function truncationFor(usage: Usage): 'none' | 'suspected' {
-  return usage.estimatedPromptTokens !== undefined && usage.promptTokens < usage.estimatedPromptTokens * 0.8 ? 'suspected' : 'none'
+/** Ollama cuts a prompt without an error. Half a window counted, although more was sent, gives it away. */
+export function truncationFor(usage: Usage, manifest: ContextManifest | null | undefined): 'none' | 'suspected' {
+  if (!manifest) return 'none'
+  const half = manifest.contextWindow / 2
+  return Math.abs(usage.promptTokens - half) <= 4 && manifest.estimatedPromptTokens > half * 1.1 ? 'suspected' : 'none'
 }
 
 export function optionsFor(db: Db, modelId: string) {

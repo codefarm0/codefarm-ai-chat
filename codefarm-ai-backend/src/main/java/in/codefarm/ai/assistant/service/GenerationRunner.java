@@ -8,6 +8,8 @@ import in.codefarm.ai.assistant.dto.Usage;
 import in.codefarm.ai.assistant.repository.GenerationRepository;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
+import in.codefarm.ai.context.AssembledContext;
+import in.codefarm.ai.context.ContextBuilder;
 import in.codefarm.ai.conversation.ConversationDeleted;
 import in.codefarm.ai.conversation.Conversations;
 import in.codefarm.ai.conversation.MessageStatus;
@@ -17,6 +19,7 @@ import in.codefarm.ai.llm.InferenceScheduler;
 import in.codefarm.ai.llm.LLMEvent;
 import in.codefarm.ai.llm.LLMGateway;
 import in.codefarm.ai.llm.LLMRequest;
+import in.codefarm.ai.llm.Model;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -45,9 +48,10 @@ class GenerationRunner {
     private static final Duration SAVE_INTERVAL = Duration.ofSeconds(1);
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(5);
 
-    record Job(UUID generationId, UUID conversationId, UUID answerId, LLMRequest request) {}
+    record Job(UUID generationId, UUID userId, UUID conversationId, UUID questionId, UUID answerId, Model model) {}
 
     private final LLMGateway gateway;
+    private final ContextBuilder contexts;
     private final GenerationStreams streams;
     private final GenerationRepository generations;
     private final Conversations conversations;
@@ -57,12 +61,14 @@ class GenerationRunner {
 
     GenerationRunner(
             LLMGateway gateway,
+            ContextBuilder contexts,
             GenerationStreams streams,
             GenerationRepository generations,
             Conversations conversations,
             JobQueue jobs,
             TransactionOperations transaction) {
         this.gateway = gateway;
+        this.contexts = contexts;
         this.streams = streams;
         this.generations = generations;
         this.conversations = conversations;
@@ -135,6 +141,7 @@ class GenerationRunner {
         private volatile Thread thread;
 
         private final AnswerBuilder answer = new AnswerBuilder();
+        private AssembledContext context;
         private Instant startedAt;
         private Instant firstTokenAt;
         private Instant savedAt;
@@ -148,8 +155,8 @@ class GenerationRunner {
 
         void execute() {
             try (ticket) {
-                if (ticket.awaitTurn(cancellation, this::moved) && begin()) {
-                    gateway.stream(job.request(), cancellation, this::onEvent);
+                if (ticket.awaitTurn(cancellation, this::moved) && assemble() && begin()) {
+                    gateway.stream(new LLMRequest(job.model(), context.messages()), cancellation, this::onEvent);
                 }
                 if (finished != null) {
                     complete();
@@ -175,21 +182,29 @@ class GenerationRunner {
             stream.publish(GenerationEvent.QUEUED, new EventPayload.Queued(job.generationId(), ahead));
         }
 
+        /** Only now, because it may need the model. Returns false if it was cancelled or the chat is gone. */
+        private boolean assemble() {
+            context = contexts.build(job.userId(), job.conversationId(), job.questionId(), job.model(), cancellation).orElse(null);
+            if (context == null) {
+                cancellation.cancel();
+            }
+            return context != null;
+        }
+
         /** Returns false if the chat was deleted before this answer could be found and stopped. */
         private boolean begin() {
             startedAt = now();
             savedAt = startedAt;
             boolean exists = transaction.execute(tx -> {
                 save(MessageStatus.STREAMING);
-                return generations.markStarted(job.generationId(), startedAt);
+                return generations.markStarted(job.generationId(), startedAt, context);
             });
             if (!exists) {
                 cancellation.cancel();
                 return false;
             }
-            LLMRequest request = job.request();
             stream.publish(GenerationEvent.STARTED, new EventPayload.Started(
-                    job.generationId(), request.model().id(), request.model().contextWindow(), request.estimatedPromptTokens()));
+                    job.generationId(), job.model().id(), job.model().contextWindow(), context.manifest().estimatedPromptTokens()));
             return true;
         }
 
@@ -220,8 +235,8 @@ class GenerationRunner {
 
         private void complete() {
             Instant completedAt = now();
-            int estimate = job.request().estimatedPromptTokens();
-            Truncation truncation = Truncation.of(finished.promptTokens(), estimate);
+            int estimate = context.manifest().estimatedPromptTokens();
+            Truncation truncation = Truncation.of(finished.promptTokens(), context.manifest());
             // Saved before the last event goes out, because clients then read the message over REST.
             transaction.executeWithoutResult(tx -> {
                 save(MessageStatus.COMPLETE);
@@ -229,12 +244,14 @@ class GenerationRunner {
                 if (conversations.findUntitled(job.conversationId()).isPresent()) {
                     TitleJob.enqueue(jobs, job.conversationId());
                 }
+                contexts.answered(job.conversationId(), job.answerId(), job.model(), context,
+                        truncation == Truncation.SUSPECTED ? null : finished.promptTokens());
             });
             Usage usage = Usage.of(
                     finished.promptTokens(), finished.completionTokens(), estimate, startedAt, firstTokenAt, completedAt);
             stream.publish(GenerationEvent.USAGE, new EventPayload.UsageReported(usage));
             stream.end(GenerationEvent.COMPLETED, new EventPayload.Completed(job.generationId(), finished.reason()));
-            log.info("Generation {} completed with {}: {}", job.generationId(), job.request().model().id(), usage);
+            log.info("Generation {} completed with {}: {}", job.generationId(), job.model().id(), usage);
             if (truncation == Truncation.SUSPECTED) {
                 log.warn("Generation {}: the prompt was probably cut, {} tokens estimated but {} counted",
                         job.generationId(), estimate, finished.promptTokens());

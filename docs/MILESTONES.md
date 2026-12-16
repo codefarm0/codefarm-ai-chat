@@ -31,8 +31,8 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | 2 Streaming assistant | Real Ollama answers, stop, retry, one answer at a time | [Doc](milestones/M2-streaming-assistant.md). 75 backend + 172 web + 140 mock e2e + 20 real e2e tests. ADRs 006, 021 |
 | ✅ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | [Doc](milestones/M3-everyday-chat.md). 109 backend + 174 web + 140 mock e2e + 30 real e2e tests. ADRs 010, 022 |
 | ✅ | 4 Branching and model controls | Edit/regenerate siblings, model picker, settings, feedback | [Doc](milestones/M4-branching-and-model-controls.md). 129 backend + 174 web + 140 mock e2e + 42 real e2e tests. ADR 023 |
-| ⬜ | 5 Context engine | Budgets, summaries, context manifest | Next |
-| ⬜ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | |
+| ✅ | 5 Context engine | Budgets, summaries, context manifest | [Doc](milestones/M5-context-engine.md). 150 backend + 174 web + 140 mock e2e + 46 real e2e tests. ADR 024 |
+| ⬜ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | Next |
 | ⬜ | 7 Grounded answers and projects | Citations, projects, retrieval evals | |
 | ⬜ | 8 Controlled tools | Registry, tool loop, approvals | |
 | ⬜ | 9 Web search and MCP | SearXNG, page reader, MCP client | |
@@ -40,9 +40,24 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 5 Context engine
+## Current milestone: 6 Documents pipeline
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>5 Context engine checklist (done)</summary>
+
+- [x] `ContextBuilder` with budgets as shares of each model's window
+- [x] Token estimates by kind of character, corrected with Ollama's counts
+- [x] Summaries in the background, valid only on their own branch
+- [x] Older messages left out only if a summary covers them, unless writing one fails
+- [x] Manifest and prompt version stored with each answer, shown in Under the hood
+- [x] Oversized messages refused with `CONTEXT_TOO_LARGE`
+- [x] Versioned prompt files
+- [x] First evaluation with a real model: `pnpm eval:context`, 7 of 9 facts
+- [x] ADR 024; milestone doc `milestones/M5-context-engine.md`
+
+</details>
 
 <details>
 <summary>4 Branching and model controls checklist (done)</summary>
@@ -231,3 +246,5 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-16 | Milestone 4 done. Editing, switching versions, models, settings and feedback are real. The contract needed no change since F4 |
 | 2026-12-16 | Screenshots with a real model found Cancel and Send on separate lines in the edit box on phones. Fixed |
 | 2026-12-16 | `pnpm e2e` now starts its own server on port 5175. It used to share 5173, so a running `pnpm dev:hybrid` sent the mock tests to the real backend |
+| 2026-12-17 | Milestone 5 done. Long chats go on with a summary. The evaluation with a real model found what the fake one couldn't: a 2-minute limit that ended healthy answers, and summaries that retold documents but dropped a deadline |
+| 2026-12-17 | Checks with real models use a 6K window, because filling 16K takes this machine more than ten minutes |

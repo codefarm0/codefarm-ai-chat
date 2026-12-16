@@ -3,6 +3,7 @@ package in.codefarm.ai.assistant.dto;
 import in.codefarm.ai.assistant.GenerationStatus;
 import in.codefarm.ai.assistant.Truncation;
 import in.codefarm.ai.common.ErrorCode;
+import in.codefarm.ai.context.ContextManifest;
 import in.codefarm.ai.llm.FinishReason;
 import java.time.Instant;
 import java.util.UUID;
@@ -16,6 +17,8 @@ public record GenerationResponse(
         FinishReason finishReason,
         ErrorCode errorCode,
         String errorDetail,
+        ContextManifest contextManifest,
+        String promptVersion,
         Options options,
         Truncation truncation,
         Usage usage,

@@ -24,7 +24,7 @@ function TruncationNote({ g }: { g: Generation }) {
       <p role="note" className="flex items-start gap-2.5 rounded-[10px] border border-warning-border bg-warning px-3 py-2.5 text-[13px] leading-normal text-warning-foreground" data-testid="truncation">
         <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
         <span>
-          This prompt was probably cut. Ollama counted {formatTokens(counted)} tokens, but about {formatTokens(estimate)} were sent. The answer may be missing the start of the conversation.
+          This prompt was probably cut. Ollama counted {formatTokens(counted)} tokens against an estimate of {formatTokens(estimate)}. The model may not have seen part of the conversation.
         </span>
       </p>
     )

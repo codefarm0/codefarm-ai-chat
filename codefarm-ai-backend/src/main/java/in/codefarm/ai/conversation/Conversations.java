@@ -41,6 +41,9 @@ public interface Conversations {
     /** From the first message down to this one. */
     List<HistoryMessage> history(UUID messageId);
 
+    /** The branch the user is looking at. Empty if the chat is empty or gone. */
+    Optional<ActiveBranch> activeBranch(UUID conversationId);
+
     void updateAnswer(UUID messageId, List<ContentPart> content, MessageStatus status);
 
     /** Changes only the status, and keeps whatever was saved of the answer. */
@@ -63,5 +66,9 @@ public interface Conversations {
 
     record Turn(UUID userMessageId, UUID assistantMessageId, UUID generationId) {}
 
-    record HistoryMessage(MessageRole role, String text) {}
+    /** @param text without the reasoning. Empty if the answer failed before its first word. */
+    record HistoryMessage(UUID id, UUID conversationId, MessageRole role, String text) {}
+
+    /** @param modelId the model that answered last */
+    record ActiveBranch(String modelId, List<HistoryMessage> messages) {}
 }

@@ -19,6 +19,7 @@
     "infra:check-ollama": "docker compose --env-file .env -f infrastructure/local/compose.yaml run --rm ollama-check",
     "api:dev": "cd codefarm-ai-backend && ./gradlew bootRun",
     "api:test": "cd codefarm-ai-backend && ./gradlew test",
-    "benchmark": "node evals/benchmark.mjs"
+    "benchmark": "node evals/benchmark.mjs",
+    "eval:context": "node evals/context.mjs"
   }
 }

@@ -251,7 +251,8 @@ public interface LLMGateway {
 public sealed interface LLMEvent permits ContentDelta, ThinkingDelta, Finished {}
 
 public interface ContextBuilder {
-    AssembledContext build(ContextRequest request);
+    // May write a summary first, so call it only while holding the model.
+    Optional<AssembledContext> build(UUID userId, UUID conversationId, UUID questionId, Model model, Cancellation cancellation);
 }
 
 // A ticket is a place in the line. join() throws MODEL_BUSY when the line is full.
@@ -360,7 +361,8 @@ models  id, display_name, runtime, runtime_model, capabilities (jsonb),
 
 ```text
 conversation_summaries  id, conversation_id, through_message_id, content,
-                        token_count, model_id, prompt_version, created_at
+                        model_id, prompt_version, created_at
+token_ratios            model_id, ratio, updated_at
 ```
 
 A summary is valid only when `through_message_id` lies on the active branch, so it stays correct after the user switches branches.
@@ -520,7 +522,7 @@ Tool support comes from the catalog's capabilities. Models without `tools` never
 | Output and safety margin | 2,500 |
 | **Total** | **16,000** |
 
-Budgets scale with each model's `context_window` and are configuration, not code.
+Budgets scale with each model's `context_window` and are configuration, not code. Milestone 5 sets only the limits it needs: the safety margin, the summary, and how many recent messages a summary leaves alone (ADR 024).
 
 ### Behaviours
 
@@ -533,7 +535,7 @@ Budgets scale with each model's `context_window` and are configuration, not code
 
 ### Token counting
 
-Java has no tokenizer that matches every local model. Use a per-model estimate (characters per token), then calibrate it from `prompt_eval_count`. Keep a safety margin. Log a warning when the actual count is unexpectedly close to half of `num_ctx`, since that is the truncation signature.
+Java has no tokenizer that matches every local model. Use a per-model estimate (characters per token), then calibrate it from `prompt_eval_count`. Keep a safety margin. Log a warning when the actual count is half of `num_ctx`, or more than a prompt may have, since those are the truncation signatures.
 
 ---
 
@@ -1324,6 +1326,7 @@ volumes:
 | 020 | Replacing the mock one feature at a time |
 | 021 | One answer at a time, with a short line |
 | 022 | Chat search with Postgres full-text search, by the start of words |
+| 024 | Context engine: weighted token estimates, summaries per branch, truncation signatures |
 
 Each ADR records the context, options considered, decision, consequences, and what would justify revisiting it.
 

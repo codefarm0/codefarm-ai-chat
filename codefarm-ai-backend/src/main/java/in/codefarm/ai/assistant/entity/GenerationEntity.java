@@ -7,6 +7,7 @@ import in.codefarm.ai.llm.FinishReason;
 import java.time.Instant;
 import java.util.UUID;
 
+/** @param manifest the context manifest as JSON. Null until the answer started, and for old answers. */
 public record GenerationEntity(
         UUID id,
         UUID userId,
@@ -24,6 +25,8 @@ public record GenerationEntity(
         Integer numCtx,
         String keepAlive,
         Truncation truncation,
+        String promptVersion,
+        String manifest,
         Instant queuedAt,
         Instant startedAt,
         Instant firstTokenAt,

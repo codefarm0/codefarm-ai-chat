@@ -9,7 +9,7 @@ A local, ChatGPT-style assistant built for learning: React frontend, Spring Boot
 
 ## Status
 
-Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, settings, conversations with branches, search and export, and streamed answers from Ollama; see the [tracker](docs/MILESTONES.md).
+Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, settings, conversations with branches, search and export, and streamed answers from Ollama, with summaries once a chat outgrows the model; see the [tracker](docs/MILESTONES.md).
 
 ## Prerequisites
 
@@ -50,6 +50,7 @@ pnpm e2e:real       # the same browser, against Spring Boot with its own empty P
 pnpm build          # production build
 pnpm api:test       # backend tests; needs Docker, starts its own Postgres
 pnpm benchmark      # compares the installed chat models, takes 10 minutes or more
+pnpm eval:context   # does a long chat still know its beginning? real model, needs Docker, about 2 minutes
 ```
 
 ## Change the API
@@ -71,7 +72,7 @@ codefarm-ai-frontend/  Vite + React + TypeScript
   e2e/                 Playwright tests
 codefarm-ai-backend/   Spring Boot (Java 25): one package per feature, then controller/service/repository
 infrastructure/        Docker Compose for local development
-evals/                 model benchmark: scenarios and reports
+evals/                 model benchmark and context evaluation: scenarios and reports
 docs/
   architecture/        the plan
   api/                 openapi.yaml

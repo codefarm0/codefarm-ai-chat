@@ -1,0 +1,180 @@
+{
+  "date": "2026-12-16T18:52:32.687Z",
+  "runs": [
+    {
+      "modelId": "qwen2.5-7b",
+      "results": [
+        {
+          "id": "name",
+          "passed": true,
+          "text": "Meera"
+        },
+        {
+          "id": "service",
+          "passed": true,
+          "text": "ledger-sync"
+        },
+        {
+          "id": "language",
+          "passed": true,
+          "text": "Kotlin"
+        },
+        {
+          "id": "correction",
+          "passed": true,
+          "text": "9118"
+        },
+        {
+          "id": "decision",
+          "passed": true,
+          "text": "MariaDB"
+        },
+        {
+          "id": "reason",
+          "passed": true,
+          "text": "Your team decided against the initially chosen database due to a deadline and a preference for the team's existing familiarity with MariaDB."
+        },
+        {
+          "id": "date",
+          "passed": false,
+          "text": "2026-12-01"
+        },
+        {
+          "id": "preference",
+          "passed": false,
+          "text": "A few sentences."
+        },
+        {
+          "id": "admits-missing",
+          "passed": true,
+          "text": "No."
+        }
+      ],
+      "messages": 24,
+      "summarized": 20,
+      "summaryTokens": 508,
+      "largestPrompt": 4509,
+      "largestAllowed": 5376,
+      "cut": 0,
+      "firstError": 0.4298245614035088,
+      "lastErrors": [
+        0.14111610006414368,
+        0.13491048593350383,
+        0.13115802943058222,
+        0.12284069097888675,
+        0.11629392971246007,
+        0.11118210862619808,
+        0.10499359795134443,
+        0.09865470852017937,
+        0.09450830140485313
+      ],
+      "estimates": [
+        {
+          "estimated": 163,
+          "counted": 114,
+          "summarized": 0
+        },
+        {
+          "estimated": 225,
+          "counted": 165,
+          "summarized": 0
+        },
+        {
+          "estimated": 268,
+          "counted": 197,
+          "summarized": 0
+        },
+        {
+          "estimated": 743,
+          "counted": 593,
+          "summarized": 0
+        },
+        {
+          "estimated": 1238,
+          "counted": 1033,
+          "summarized": 0
+        },
+        {
+          "estimated": 1745,
+          "counted": 1470,
+          "summarized": 0
+        },
+        {
+          "estimated": 1773,
+          "counted": 1506,
+          "summarized": 0
+        },
+        {
+          "estimated": 3053,
+          "counted": 2621,
+          "summarized": 0
+        },
+        {
+          "estimated": 3857,
+          "counted": 3341,
+          "summarized": 0
+        },
+        {
+          "estimated": 4375,
+          "counted": 3832,
+          "summarized": 0
+        },
+        {
+          "estimated": 5120,
+          "counted": 4509,
+          "summarized": 0
+        },
+        {
+          "estimated": 1767,
+          "counted": 1536,
+          "summarized": 20
+        },
+        {
+          "estimated": 1779,
+          "counted": 1559,
+          "summarized": 20
+        },
+        {
+          "estimated": 1775,
+          "counted": 1564,
+          "summarized": 20
+        },
+        {
+          "estimated": 1768,
+          "counted": 1563,
+          "summarized": 20
+        },
+        {
+          "estimated": 1755,
+          "counted": 1563,
+          "summarized": 20
+        },
+        {
+          "estimated": 1747,
+          "counted": 1565,
+          "summarized": 20
+        },
+        {
+          "estimated": 1739,
+          "counted": 1565,
+          "summarized": 20
+        },
+        {
+          "estimated": 1726,
+          "counted": 1562,
+          "summarized": 20
+        },
+        {
+          "estimated": 1715,
+          "counted": 1561,
+          "summarized": 20
+        },
+        {
+          "estimated": 1714,
+          "counted": 1566,
+          "summarized": 20
+        }
+      ]
+    }
+  ]
+}

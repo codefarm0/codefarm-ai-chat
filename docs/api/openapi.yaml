@@ -1707,8 +1707,9 @@ components:
           type: [string, 'null']
           enum: [none, suspected, null]
           description: |
-            `suspected` when Ollama counted far fewer prompt tokens than were estimated, which
-            means it silently cut the prompt. Null until the prompt has been counted.
+            `suspected` when Ollama's own token count shows that it silently cut the prompt: more
+            than the window leaves for a prompt, or half of the window although more was sent.
+            Null until the prompt has been counted.
         usage: { oneOf: [{ $ref: '#/components/schemas/Usage' }, { type: 'null' }] }
         queuedAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
@@ -1732,7 +1733,7 @@ components:
       properties:
         kind: { $ref: '#/components/schemas/ContextLayerKind' }
         tokens: { type: integer, minimum: 0 }
-        included: { type: integer, minimum: 0, description: 'Items used, for example messages or passages' }
+        included: { type: integer, minimum: 0, description: 'Items used, for example messages or passages. For the summary, the messages it stands for' }
         available: { type: integer, minimum: 0, description: Items that could have been used }
     ContextManifest:
       type: object

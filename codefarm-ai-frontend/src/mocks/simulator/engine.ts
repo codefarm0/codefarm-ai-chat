@@ -313,7 +313,7 @@ export class SimulatorEngine {
     if (!generation.firstTokenAt && a.content.length > 0) generation.firstTokenAt = nowIso
     if (a.usage) {
       generation.usage = a.usage
-      generation.truncation = truncationFor(a.usage)
+      generation.truncation = truncationFor(a.usage, generation.contextManifest)
     }
     if (a.finishReason) generation.finishReason = a.finishReason
     if (a.error) {

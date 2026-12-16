@@ -8,20 +8,14 @@ import in.codefarm.ai.assistant.repository.GenerationRepository;
 import in.codefarm.ai.assistant.service.GenerationRunner.Job;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
+import in.codefarm.ai.context.ContextBuilder;
 import in.codefarm.ai.conversation.Conversations;
-import in.codefarm.ai.conversation.Conversations.HistoryMessage;
 import in.codefarm.ai.conversation.Conversations.NewTurn;
 import in.codefarm.ai.conversation.Conversations.OpenConversation;
 import in.codefarm.ai.conversation.Conversations.Turn;
-import in.codefarm.ai.conversation.MessageRole;
 import in.codefarm.ai.llm.InferenceScheduler;
-import in.codefarm.ai.llm.LLMMessage;
-import in.codefarm.ai.llm.LLMRequest;
 import in.codefarm.ai.llm.Model;
 import in.codefarm.ai.llm.ModelCatalog;
-import in.codefarm.ai.settings.UserPreferences;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -35,7 +29,7 @@ public class AnswerService {
 
     private final Conversations conversations;
     private final ModelCatalog models;
-    private final UserPreferences preferences;
+    private final ContextBuilder contexts;
     private final GenerationRepository generations;
     private final InferenceScheduler scheduler;
     private final GenerationRunner runner;
@@ -44,14 +38,14 @@ public class AnswerService {
     AnswerService(
             Conversations conversations,
             ModelCatalog models,
-            UserPreferences preferences,
+            ContextBuilder contexts,
             GenerationRepository generations,
             InferenceScheduler scheduler,
             GenerationRunner runner,
             TransactionOperations transaction) {
         this.conversations = conversations;
         this.models = models;
-        this.preferences = preferences;
+        this.contexts = contexts;
         this.generations = generations;
         this.scheduler = scheduler;
         this.runner = runner;
@@ -109,13 +103,11 @@ public class AnswerService {
     private class Start {
 
         private final UUID userId;
-        private final Optional<LLMMessage> system;
         private Job job;
         private InferenceScheduler.Ticket ticket;
 
         Start(UUID userId) {
             this.userId = userId;
-            this.system = SystemPrompt.of(preferences.customInstructions(userId));
         }
 
         /** Saves a user's message in the way {@code add} says, unless it was sent before. */
@@ -126,7 +118,7 @@ public class AnswerService {
             }
             refuseIfAnswering(conversation);
             Model model = models.get(sent.modelId() == null ? conversation.defaultModelId() : sent.modelId());
-            refuseIfTooLarge(model, sent.text(), tokensForMessages(model));
+            contexts.refuseIfTooLarge(userId, model, sent.text());
             Turn turn = add.apply(conversation, new NewTurn(
                     sent.clientMessageId(), sent.parentMessageId(), sent.text(), model.id(), sent.generationId()));
             prepare(conversation, turn, model);
@@ -135,20 +127,9 @@ public class AnswerService {
 
         /** Joining the line comes last. If it is full, the rollback undoes everything. */
         void prepare(OpenConversation conversation, Turn turn, Model model) {
-            List<LLMMessage> messages = new ArrayList<>();
-            system.ifPresent(messages::add);
-            messages.addAll(History.fitting(
-                    conversations.history(turn.userMessageId()).stream().map(AnswerService::toLLMMessage).toList(),
-                    tokensForMessages(model)));
-            LLMRequest request = new LLMRequest(model, List.copyOf(messages));
-            generations.insertQueued(turn.generationId(), userId, conversation.id(), turn.assistantMessageId(), model,
-                    request.estimatedPromptTokens());
-            job = new Job(turn.generationId(), conversation.id(), turn.assistantMessageId(), request);
+            generations.insertQueued(turn.generationId(), userId, conversation.id(), turn.assistantMessageId(), model);
+            job = new Job(turn.generationId(), userId, conversation.id(), turn.userMessageId(), turn.assistantMessageId(), model);
             ticket = scheduler.join();
-        }
-
-        private int tokensForMessages(Model model) {
-            return model.maxPromptTokens() - system.map(m -> LLMRequest.estimateTokens(m.text())).orElse(0);
         }
     }
 
@@ -156,19 +137,5 @@ public class AnswerService {
         if (conversation.answering()) {
             throw new ApiException(ErrorCode.GENERATION_ACTIVE, "Wait for the current answer, or stop it first.");
         }
-    }
-
-    /** Ollama cuts a prompt that is too long without saying so, and then answers something else. */
-    private static void refuseIfTooLarge(Model model, String text, int maxTokens) {
-        int estimate = LLMRequest.estimateTokens(text);
-        if (estimate > maxTokens) {
-            throw new ApiException(ErrorCode.CONTEXT_TOO_LARGE, "This message is about %dK tokens. %s can take %dK, so nothing was sent."
-                    .formatted(Math.ceilDiv(estimate, 1024), model.displayName(), maxTokens / 1024));
-        }
-    }
-
-    private static LLMMessage toLLMMessage(HistoryMessage message) {
-        return new LLMMessage(
-                message.role() == MessageRole.USER ? LLMMessage.Role.USER : LLMMessage.Role.ASSISTANT, message.text());
     }
 }
