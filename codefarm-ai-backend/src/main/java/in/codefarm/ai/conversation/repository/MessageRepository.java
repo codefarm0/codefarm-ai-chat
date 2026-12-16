@@ -3,6 +3,7 @@ package in.codefarm.ai.conversation.repository;
 import in.codefarm.ai.conversation.ContentPart;
 import in.codefarm.ai.conversation.MessageRole;
 import in.codefarm.ai.conversation.MessageStatus;
+import in.codefarm.ai.conversation.Rating;
 import in.codefarm.ai.conversation.entity.MessageEntity;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,11 +20,17 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 public class MessageRepository {
 
-    /** @param siblingIds every version of this message, itself included, oldest first */
-    public record ThreadRow(MessageEntity message, List<UUID> siblingIds) {}
+    /**
+     * @param siblingIds every version of this message, itself included, oldest first
+     * @param rating null if the user hasn't rated it
+     */
+    public record ThreadRow(MessageEntity message, List<UUID> siblingIds, Rating rating) {}
 
     /** The ids of a send: the user's message and the first answer to it. */
     public record TurnRow(UUID userMessageId, UUID assistantMessageId, UUID generationId) {}
+
+    /** @param id null for the first message of a chat */
+    public record MessageParent(UUID id) {}
 
     private static final TypeReference<List<ContentPart>> CONTENT = new TypeReference<>() {};
 
@@ -90,13 +97,38 @@ public class MessageRepository {
                         SELECT t.*, (SELECT array_agg(s.id ORDER BY s.created_at, s.id)
                                      FROM messages s
                                      WHERE s.conversation_id = t.conversation_id
-                                       AND s.parent_message_id IS NOT DISTINCT FROM t.parent_message_id) AS sibling_ids
+                                       AND s.parent_message_id IS NOT DISTINCT FROM t.parent_message_id) AS sibling_ids,
+                               (SELECT f.rating FROM message_feedback f WHERE f.message_id = t.id) AS rating
                         FROM thread t
                         ORDER BY t.distance DESC
                         """)
                 .param("id", messageId)
                 .query(this::toThreadRow)
                 .list();
+    }
+
+    /** Where a branch ends, if you always follow the newest version. Empty if the message isn't in this chat. */
+    public Optional<UUID> findEndOfBranch(UUID conversationId, UUID messageId) {
+        return jdbc.sql("""
+                        WITH RECURSIVE branch AS (
+                            SELECT m.id, 0 AS distance FROM messages m
+                            WHERE m.id = :id AND m.conversation_id = :conversationId
+                            UNION ALL
+                            SELECT newest.id, branch.distance + 1
+                            FROM branch
+                            CROSS JOIN LATERAL (
+                                SELECT child.id FROM messages child
+                                WHERE child.conversation_id = :conversationId AND child.parent_message_id = branch.id
+                                ORDER BY child.created_at DESC, child.id DESC
+                                LIMIT 1
+                            ) newest
+                        )
+                        SELECT id FROM branch ORDER BY distance DESC LIMIT 1
+                        """)
+                .param("id", messageId)
+                .param("conversationId", conversationId)
+                .query(UUID.class)
+                .optional();
     }
 
     /** Empty if there is no such message, or if it is in somebody else's chat. */
@@ -108,6 +140,14 @@ public class MessageRepository {
                 .param("id", messageId)
                 .param("userId", userId)
                 .query(UUID.class)
+                .optional();
+    }
+
+    /** What a question follows. Empty if the message isn't a question. */
+    public Optional<MessageParent> findParentOfQuestion(UUID messageId) {
+        return jdbc.sql("SELECT parent_message_id AS id FROM messages WHERE id = :id AND role = 'USER'")
+                .param("id", messageId)
+                .query(MessageParent.class)
                 .optional();
     }
 
@@ -165,7 +205,11 @@ public class MessageRepository {
                 rs.getString("model_id"),
                 rs.getObject("generation_id", UUID.class),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant());
-        return new ThreadRow(message, Arrays.asList((UUID[]) rs.getArray("sibling_ids").getArray()));
+        String rating = rs.getString("rating");
+        return new ThreadRow(
+                message,
+                Arrays.asList((UUID[]) rs.getArray("sibling_ids").getArray()),
+                rating == null ? null : Rating.valueOf(rating));
     }
 
     private String toJson(List<ContentPart> content) {

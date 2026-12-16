@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
 import in.codefarm.ai.contract.OpenApiContract;
+import in.codefarm.ai.conversation.service.TemporaryChatCleanup;
 import in.codefarm.ai.llm.ModelRuntime;
 import in.codefarm.ai.support.Browser;
 import in.codefarm.ai.support.PostgresTest;
@@ -25,6 +26,7 @@ class ConversationsTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired JdbcClient jdbc;
+    @Autowired TemporaryChatCleanup cleanup;
     @MockitoBean ModelRuntime runtime;
     private Browser browser;
 
@@ -126,10 +128,38 @@ class ConversationsTest {
         browser.patch(path, "{}").expectProblem(400, "VALIDATION_FAILED");
         browser.patch(path, "{\"title\":\" \"}").expectProblem(400, "VALIDATION_FAILED");
         browser.patch(path, "{\"title\":\"%s\"}".formatted("x".repeat(201))).expectProblem(400, "VALIDATION_FAILED");
-        browser.patch(path, "{\"defaultModelId\":\"mistral\"}").expectProblem(400, "VALIDATION_FAILED");
+        browser.patch(path, "{\"title\":\"New\",\"defaultModelId\":\"gpt\"}").expectProblem(400, "MODEL_NOT_FOUND");
         browser.patch(path, "{\"projectId\":\"%s\"}".formatted(UUID.randomUUID())).expectProblem(400, "VALIDATION_FAILED");
         browser.patch(path, "{\"projectId\":null}").expect(200, "Conversation");
         assertThat(browser.get(path).<String>at("$.title")).isEqualTo("Old");
+    }
+
+    @Test
+    void theModelOfAChatIsChanged() {
+        String path = "/conversations/" + create("{\"title\":\"Old\"}");
+        Browser.Reply changed = browser.patch(path, "{\"defaultModelId\":\"mistral\"}").expect(200, "Conversation");
+        assertThat(changed.<String>at("$.defaultModelId")).isEqualTo("mistral");
+        assertThat(changed.<String>at("$.title")).isEqualTo("Old");
+        assertThat(browser.patch(path, "{\"title\":\"New\"}").<String>at("$.defaultModelId")).isEqualTo("mistral");
+    }
+
+    @Test
+    void temporaryChatsAreDeletedADayAfterTheirLastMessage() {
+        String expired = create("{\"isTemporary\":true}");
+        String recent = create("{\"isTemporary\":true}");
+        String normal = create("{}");
+        age(expired, "24 hours 1 minute");
+        age(recent, "23 hours 59 minutes");
+        age(normal, "3 years");
+        cleanup.deleteExpired();
+        browser.get("/conversations/" + expired).expectProblem(404, "NOT_FOUND");
+        browser.get("/conversations/" + recent).expect(200, "Conversation");
+        browser.get("/conversations/" + normal).expect(200, "Conversation");
+    }
+
+    private void age(String chat, String interval) {
+        jdbc.sql("UPDATE conversations SET updated_at = now() - CAST(:age AS interval) WHERE id = :id")
+                .param("age", interval).param("id", UUID.fromString(chat)).update();
     }
 
     @Test

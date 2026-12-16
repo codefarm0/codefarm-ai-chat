@@ -301,7 +301,7 @@ messages       id, conversation_id, parent_message_id?, client_message_id?,
                content_text, search_vector, status, created_at, updated_at
                UNIQUE (conversation_id, client_message_id)
 
-message_feedback     message_id, user_id, rating, comment, created_at
+message_feedback     message_id (pk), user_id, rating, created_at
 message_attachments  message_id, document_id
 ```
 

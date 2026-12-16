@@ -79,12 +79,14 @@ function EditBox({ initial, onCancel, onSave }: { initial: string; onCancel: () 
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <span className="mr-auto text-xs text-muted-foreground">Sends as a new version. The original stays.</span>
-        <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button size="sm" className="h-11 sm:h-9" disabled={!changed || saving} onClick={() => void save()}>
-          {saving ? 'Sending…' : 'Send'}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button size="sm" className="h-11 sm:h-9" disabled={!changed || saving} onClick={() => void save()}>
+            {saving ? 'Sending…' : 'Send'}
+          </Button>
+        </div>
       </div>
     </div>
   )

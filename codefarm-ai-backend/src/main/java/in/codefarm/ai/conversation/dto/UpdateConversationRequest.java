@@ -1,6 +1,5 @@
 package in.codefarm.ai.conversation.dto;
 
-import jakarta.validation.constraints.Null;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import tools.jackson.databind.JsonNode;
@@ -11,11 +10,11 @@ public record UpdateConversationRequest(
         @Pattern(regexp = "(?s).*\\S.*", message = "A chat needs a name.")
         String title,
         ConversationStatus status,
-        @Null(message = "Changing the model of a chat isn't available yet.") String defaultModelId,
+        String defaultModelId,
         JsonNode projectId,
         JsonNode assistantId) {
 
     public boolean isEmpty() {
-        return title == null && status == null && projectId == null && assistantId == null;
+        return title == null && status == null && defaultModelId == null && projectId == null && assistantId == null;
     }
 }

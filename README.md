@@ -9,7 +9,7 @@ A local, ChatGPT-style assistant built for learning: React frontend, Spring Boot
 
 ## Status
 
-Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, conversations with search and export, and streamed answers from Ollama; see the [tracker](docs/MILESTONES.md).
+Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, settings, conversations with branches, search and export, and streamed answers from Ollama; see the [tracker](docs/MILESTONES.md).
 
 ## Prerequisites
 

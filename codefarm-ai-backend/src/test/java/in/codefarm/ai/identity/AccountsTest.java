@@ -49,6 +49,18 @@ class AccountsTest {
     }
 
     @Test
+    void theDisplayNameCanBeChanged() {
+        Browser browser = Browser.signedIn(mvc);
+        Browser other = Browser.signedIn(mvc);
+        browser.patch("/auth/me", "{\"displayName\":\"  New Name \"}").expect(200, "User");
+        assertThat(browser.get("/auth/me").<String>at("$.displayName")).isEqualTo("New Name");
+        assertThat(other.get("/auth/me").<String>at("$.displayName")).isEqualTo("Test User");
+        browser.patch("/auth/me", "{\"displayName\":\" \"}").expectProblem(400, "VALIDATION_FAILED");
+        browser.patch("/auth/me", "{\"displayName\":\"%s\"}".formatted("x".repeat(81))).expectProblem(400, "VALIDATION_FAILED");
+        browser.patch("/auth/me", "{}").expectProblem(400, "VALIDATION_FAILED");
+    }
+
+    @Test
     void weakOrIncompleteRegistrationsAreRefused() {
         Browser browser = new Browser(mvc);
         assertThat(browser.register(newEmail(), "elevenchars").expectProblem(400, "VALIDATION_FAILED").<String>at("$.errors[0].field"))

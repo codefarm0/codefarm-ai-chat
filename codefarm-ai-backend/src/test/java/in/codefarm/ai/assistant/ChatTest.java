@@ -648,6 +648,170 @@ class ChatTest {
         browser.get("/conversations/" + chat + "/export?format=pdf").expectProblem(400, "VALIDATION_FAILED");
     }
 
+    private String edit(String messageId, String text) {
+        String generation = browser.post("/messages/" + messageId + "/edit", message(UUID.randomUUID(), text))
+                .expect(202, "SendMessageAccepted").at("$.generationId");
+        events(generation, "", Map.of());
+        return generation;
+    }
+
+    private Browser.Reply switchTo(String messageId) {
+        return browser.put("/conversations/" + chat + "/active-leaf", "{\"messageId\":\"%s\"}".formatted(messageId));
+    }
+
+    private static List<String> texts(Browser.Reply thread) {
+        return thread.at("$.messages[*].content[0].text");
+    }
+
+    @Test
+    void anEditedMessageIsANewVersion_andTheOldOneKeepsItsFollowUps() {
+        ask("One");
+        ask("Two");
+        Browser.Reply before = thread();
+        String original = before.at("$.messages[0].id");
+        model(saying("Other answer"));
+        edit(original, "One, but better");
+
+        Browser.Reply after = thread();
+        assertThat(texts(after)).containsExactly("One, but better", "Other answer");
+        assertThat(after.<List<String>>at("$.messages[0].siblings.ids")).containsExactly(original, after.at("$.messages[0].id"));
+        assertThat(after.<Integer>at("$.messages[0].siblings.index")).isEqualTo(1);
+        assertThat(requests.getLast().messages()).extracting(LLMMessage::text).containsExactly("One, but better");
+
+        Browser.Reply back = switchTo(original).expect(200, "MessageThread");
+        assertThat(texts(back)).containsExactly("One", "Hello there", "Two", "Hello there");
+        assertThat(thread().body()).as("after a refresh").isEqualTo(back.body());
+        ask("Three");
+        assertThat(requests.getLast().messages()).extracting(LLMMessage::text)
+                .containsExactly("One", "Hello there", "Two", "Hello there", "Three");
+    }
+
+    @Test
+    void aMessageInTheMiddleIsEdited() {
+        ask("One");
+        ask("Two");
+        edit(thread().at("$.messages[2].id"), "Other two");
+        assertThat(texts(thread())).containsExactly("One", "Hello there", "Other two", "Hello there");
+        assertThat(thread().<List<?>>at("$.messages[2].siblings.ids")).hasSize(2);
+        assertThat(thread().<List<?>>at("$.messages[0].siblings.ids")).hasSize(1);
+    }
+
+    @Test
+    void switchingFollowsTheNewestVersionOnTheWayDown() {
+        ask("One");
+        ask("Two");
+        String first = thread().at("$.messages[0].id");
+        edit(thread().at("$.messages[2].id"), "Newer two");
+        edit(first, "Newer one");
+        assertThat(texts(switchTo(first).expect(200, "MessageThread")))
+                .containsExactly("One", "Hello there", "Newer two", "Hello there");
+    }
+
+    @Test
+    void aRepeatedEditReturnsTheFirstResult() {
+        ask("One");
+        String path = "/messages/" + thread().<String>at("$.messages[0].id") + "/edit";
+        String body = message(UUID.randomUUID(), "Better");
+        Browser.Reply first = browser.post(path, body).expect(202, "SendMessageAccepted");
+        events(first.at("$.generationId"), "", Map.of());
+        assertThat(browser.post(path, body).expect(202, "SendMessageAccepted").body()).isEqualTo(first.body());
+        assertThat(thread().<List<?>>at("$.messages[0].siblings.ids")).hasSize(2);
+    }
+
+    @Test
+    void refusedEditsAndSwitchesChangeNothing() {
+        ask("One");
+        Browser.Reply before = thread();
+        String question = before.at("$.messages[0].id");
+        String answer = before.at("$.messages[1].id");
+        browser.post("/messages/" + answer + "/edit", message(UUID.randomUUID(), "Hi")).expectProblem(400, "VALIDATION_FAILED");
+        browser.post("/messages/" + question + "/edit", message(UUID.randomUUID(), " ")).expectProblem(400, "VALIDATION_FAILED");
+        browser.post("/messages/" + question + "/edit", message(UUID.randomUUID(), "x".repeat(60_000)))
+                .expectProblem(413, "CONTEXT_TOO_LARGE");
+        browser.put("/conversations/" + chat + "/active-leaf", "{}").expectProblem(400, "VALIDATION_FAILED");
+        switchTo(UUID.randomUUID().toString()).expectProblem(400, "VALIDATION_FAILED");
+        assertThat(thread().body()).isEqualTo(before.body());
+
+        chat = newChat("{}");
+        switchTo(question).expectProblem(400, "VALIDATION_FAILED");
+        assertThat(thread().<List<?>>at("$.messages")).isEmpty();
+    }
+
+    @Test
+    void versionsAreLockedWhileAnswering() throws Exception {
+        ask("One");
+        String question = thread().at("$.messages[0].id");
+        model(ChatTest::sayOneWordThenWait);
+        String generation = send(UUID.randomUUID(), "Two").at("$.generationId");
+        awaitStarted(generation);
+        switchTo(question).expectProblem(409, "GENERATION_ACTIVE");
+        browser.post("/messages/" + question + "/edit", message(UUID.randomUUID(), "Hi")).expectProblem(409, "GENERATION_ACTIVE");
+        browser.post("/generations/" + generation + "/cancel", null).expect(202, "Generation");
+        events(generation, "", Map.of());
+        switchTo(question).expect(200, "MessageThread");
+    }
+
+    @Test
+    void lookingAtAnotherVersionDoesNotMoveTheChatUp() {
+        ask("One");
+        String question = thread().at("$.messages[0].id");
+        edit(question, "Better");
+        String updatedAt = chat().at("$.updatedAt");
+        switchTo(question).expect(200, "MessageThread");
+        assertThat(chat().<String>at("$.updatedAt")).isEqualTo(updatedAt);
+    }
+
+    @Test
+    void anAnswerIsRated() {
+        ask("One");
+        String answer = thread().at("$.messages[1].id");
+        String path = "/messages/" + answer + "/feedback";
+        assertThat(thread().<String>at("$.messages[1].feedback")).isNull();
+        Browser.Reply rated = browser.put(path, "{\"rating\":\"up\"}").expect(200, "Message");
+        assertThat(rated.<String>at("$.id")).isEqualTo(answer);
+        assertThat(rated.<String>at("$.feedback")).isEqualTo("up");
+        browser.put(path, "{\"rating\":\"down\"}").expect(200, "Message");
+        assertThat(thread().<String>at("$.messages[1].feedback")).isEqualTo("down");
+
+        browser.put(path, "{}").expectProblem(400, "VALIDATION_FAILED");
+        browser.put(path, "{\"rating\":\"great\"}").expectProblem(400, "VALIDATION_FAILED");
+        browser.put("/messages/" + thread().<String>at("$.messages[0].id") + "/feedback", "{\"rating\":\"up\"}")
+                .expectProblem(400, "VALIDATION_FAILED");
+        assertThat(thread().<String>at("$.messages[1].feedback")).isEqualTo("down");
+
+        browser.put(path, "{\"rating\":null}").expect(200, "Message");
+        assertThat(thread().<String>at("$.messages[1].feedback")).isNull();
+    }
+
+    @Test
+    void customInstructionsReachTheModel_butNotTheChatOrItsTitle() {
+        browser.patch("/settings", "{\"customInstructions\":\"Answer like a pirate\"}").expect(200, "UserSettings");
+        ask("Hi");
+        LLMRequest request = requests.getLast();
+        assertThat(request.messages()).extracting(LLMMessage::role).containsExactly(LLMMessage.Role.SYSTEM, LLMMessage.Role.USER);
+        assertThat(request.messages().getFirst().text()).contains("Answer like a pirate");
+        assertThat(thread().body()).doesNotContain("pirate");
+        jobs.runNext();
+        assertThat(requests.getLast().messages()).extracting(LLMMessage::role).containsExactly(LLMMessage.Role.USER);
+
+        browser.patch("/settings", "{\"customInstructions\":\"\"}").expect(200, "UserSettings");
+        ask("Hi again");
+        assertThat(requests.getLast().messages().getFirst().role()).isEqualTo(LLMMessage.Role.USER);
+    }
+
+    @Test
+    void customInstructionsTakeRoomFromTheMessage() {
+        // 14,336 tokens are left for the prompt, and the instructions need about 1,000 of them.
+        String text = "x".repeat(55_000);
+        ask(text);
+        browser.patch("/settings", "{\"customInstructions\":\"%s\"}".formatted("y".repeat(4000))).expect(200, "UserSettings");
+        send(message(UUID.randomUUID(), text)).expectProblem(413, "CONTEXT_TOO_LARGE");
+        ask("Short");
+        LLMRequest request = requests.getLast();
+        assertThat(request.estimatedPromptTokens()).isLessThanOrEqualTo(request.model().maxPromptTokens());
+        assertThat(request.messages()).extracting(LLMMessage::text).doesNotContain(text);
+    }
+
     /** Covers every endpoint with an id in its path, so a new one is tested without anyone remembering to. */
     @Test
     void anotherUserCannotReachAnything() {
@@ -656,7 +820,8 @@ class ChatTest {
         Map<String, String> ids = Map.of("{conversationId}", chat, "{generationId}", generation,
                 "{messageId}", thread().at("$.activeLeafMessageId"));
         // Valid for every endpoint, so that none of them stops at the body.
-        String anyBody = "{\"clientMessageId\":\"%s\",\"text\":\"Hi\",\"title\":\"Hi\"}".formatted(UUID.randomUUID());
+        String anyBody = "{\"clientMessageId\":\"%s\",\"text\":\"Hi\",\"title\":\"Hi\",\"rating\":\"up\",\"messageId\":\"%s\"}"
+                .formatted(UUID.randomUUID(), ids.get("{messageId}"));
         List<String> checked = new ArrayList<>();
         mappings.getHandlerMethods().keySet().forEach(info -> {
             for (String pattern : info.getPatternValues()) {

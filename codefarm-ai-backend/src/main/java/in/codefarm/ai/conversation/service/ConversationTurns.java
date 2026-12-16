@@ -12,6 +12,7 @@ import in.codefarm.ai.conversation.repository.ConversationListQuery;
 import in.codefarm.ai.conversation.repository.ConversationListQuery.Leaf;
 import in.codefarm.ai.conversation.repository.ConversationRepository;
 import in.codefarm.ai.conversation.repository.MessageRepository;
+import in.codefarm.ai.conversation.repository.MessageRepository.MessageParent;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -64,6 +65,19 @@ class ConversationTurns implements Conversations {
         if (turn.parentMessageId() != null && !messages.isAnswerIn(conversation.id(), parent)) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "A message can only follow an answer in the same chat.");
         }
+        return insertTurn(conversation, parent, turn);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Turn addTurnBeside(OpenConversation conversation, UUID questionId, NewTurn turn) {
+        MessageParent parent = messages.findParentOfQuestion(questionId).orElseThrow(() ->
+                new ApiException(ErrorCode.VALIDATION_FAILED, "Only your own messages can be edited."));
+        return insertTurn(conversation, parent.id(), turn);
+    }
+
+    /** @param parent null for the first message of a chat */
+    private Turn insertTurn(OpenConversation conversation, UUID parent, NewTurn turn) {
         UUID question = messages.insert(new MessageEntity(
                 null,
                 conversation.id(),
