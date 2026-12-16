@@ -4,7 +4,7 @@
  * stream right away, and refreshes the thread and the sidebar when the stream ends, so REST
  * becomes the source of truth.
  */
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError } from '@/api/client'
@@ -19,7 +19,7 @@ import {
   setActiveLeaf,
   setFeedback,
 } from '@/api/mutations'
-import { queryKeys, threadQuery } from '@/api/queries'
+import { conversationQuery, queryKeys, threadQuery } from '@/api/queries'
 import type { Conversation, FeedbackRating, MessageThread } from '@/api/types'
 import { NEW_CHAT, projectDraftKey, useComposerStore, type SendError } from '@/stores/composer'
 import { startStream } from '@/stores/streams'
@@ -28,6 +28,27 @@ import { toastError } from '@/stores/toast'
 export function toSendError(e: unknown): SendError {
   if (e instanceof ApiError) return { code: e.code, message: e.message }
   return { message: 'Couldn’t reach the server. Check your connection and try again.' }
+}
+
+const TITLE_CHECKS = 20
+const TITLE_CHECK_MS = 1500
+
+/**
+ * A chat gets its title from a background job, soon after the first answer. Looks for it until it
+ * is there, and gives up quietly: the next visit shows it as well.
+ */
+export async function followTitle(queryClient: QueryClient, conversationId: string) {
+  const key = queryKeys.conversation(conversationId)
+  for (let i = 0; i < TITLE_CHECKS; i++) {
+    const chat = queryClient.getQueryData<Conversation>(key)
+    if (!chat || chat.titleSource !== 'default' || chat.isTemporary) return
+    await new Promise((resolve) => setTimeout(resolve, TITLE_CHECK_MS))
+    const fresh = await queryClient.fetchQuery({ ...conversationQuery(conversationId), staleTime: 0 }).catch(() => undefined)
+    if (fresh && fresh.titleSource !== 'default') {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.allConversations })
+      return
+    }
+  }
 }
 
 export function useChatActions() {
@@ -49,8 +70,13 @@ export function useChatActions() {
 
   const follow = useCallback(
     (conversationId: string, generationId: string) =>
-      startStream(generationId, { onEnd: () => void refresh(conversationId, generationId) }),
-    [refresh],
+      startStream(generationId, {
+        onEnd: (answer) =>
+          void refresh(conversationId, generationId)
+            .then(() => (answer.status === 'completed' ? followTitle(queryClient, conversationId) : undefined))
+            .catch(() => {}),
+      }),
+    [queryClient, refresh],
   )
 
   const send = useCallback(

@@ -1,4 +1,4 @@
-import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query'
+import { infiniteQueryOptions, keepPreviousData, queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { api, unwrap } from './client'
 
 export const queryKeys = {
@@ -38,18 +38,26 @@ export const useCurrentUser = () =>
 export const useModels = () =>
   useQuery({ queryKey: queryKeys.models, queryFn: () => unwrap(api.GET('/models')), staleTime: 60_000 })
 
-export const useConversations = (status: 'active' | 'archived' = 'active') =>
-  useQuery({
+/** The cache holds pages. Components get one flat list of the pages loaded so far. */
+export const conversationsQuery = (status: 'active' | 'archived' = 'active') =>
+  infiniteQueryOptions({
     queryKey: queryKeys.conversations(status),
-    queryFn: () => unwrap(api.GET('/conversations', { params: { query: { status } } })),
+    queryFn: ({ pageParam }) =>
+      unwrap(api.GET('/conversations', { params: { query: { status, ...(pageParam ? { cursor: pageParam } : {}) } } })),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: (data) => data.pages.flatMap((page) => page.items),
   })
 
-export const useConversation = (id: string | undefined) =>
-  useQuery({
-    queryKey: queryKeys.conversation(id ?? ''),
-    queryFn: () => unwrap(api.GET('/conversations/{conversationId}', { params: { path: { conversationId: id! } } })),
-    enabled: !!id,
+export const useConversations = (status: 'active' | 'archived' = 'active') => useInfiniteQuery(conversationsQuery(status))
+
+export const conversationQuery = (id: string) =>
+  queryOptions({
+    queryKey: queryKeys.conversation(id),
+    queryFn: () => unwrap(api.GET('/conversations/{conversationId}', { params: { path: { conversationId: id } } })),
   })
+
+export const useConversation = (id: string | undefined) => useQuery({ ...conversationQuery(id ?? ''), enabled: !!id })
 
 export const threadQuery = (id: string) => ({
   queryKey: queryKeys.thread(id),

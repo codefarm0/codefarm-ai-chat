@@ -28,7 +28,8 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        # Metrics need a signed-in user.
+        include: health,metrics
   endpoint:
     health:
       show-details: always

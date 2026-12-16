@@ -106,6 +106,41 @@ class ConversationsTest {
     }
 
     @Test
+    void aChatIsRenamedArchivedAndRestored() {
+        String id = create("{}");
+        Browser.Reply renamed = browser.patch("/conversations/" + id, "{\"title\":\"  My notes \"}").expect(200, "Conversation");
+        assertThat(renamed.<String>at("$.title")).isEqualTo("My notes");
+        assertThat(renamed.<String>at("$.titleSource")).isEqualTo("user");
+
+        Browser.Reply archived = browser.patch("/conversations/" + id, "{\"status\":\"archived\"}").expect(200, "Conversation");
+        assertThat(archived.<String>at("$.title")).isEqualTo("My notes");
+        assertThat(browser.get("/conversations").<List<?>>at("$.items")).isEmpty();
+        assertThat(browser.get("/conversations?status=archived").<List<String>>at("$.items[*].id")).containsExactly(id);
+        browser.patch("/conversations/" + id, "{\"status\":\"active\"}").expect(200, "Conversation");
+        assertThat(browser.get("/conversations").<List<String>>at("$.items[*].id")).containsExactly(id);
+    }
+
+    @Test
+    void changesAreChecked() {
+        String path = "/conversations/" + create("{\"title\":\"Old\"}");
+        browser.patch(path, "{}").expectProblem(400, "VALIDATION_FAILED");
+        browser.patch(path, "{\"title\":\" \"}").expectProblem(400, "VALIDATION_FAILED");
+        browser.patch(path, "{\"title\":\"%s\"}".formatted("x".repeat(201))).expectProblem(400, "VALIDATION_FAILED");
+        browser.patch(path, "{\"defaultModelId\":\"mistral\"}").expectProblem(400, "VALIDATION_FAILED");
+        browser.patch(path, "{\"projectId\":\"%s\"}".formatted(UUID.randomUUID())).expectProblem(400, "VALIDATION_FAILED");
+        browser.patch(path, "{\"projectId\":null}").expect(200, "Conversation");
+        assertThat(browser.get(path).<String>at("$.title")).isEqualTo("Old");
+    }
+
+    @Test
+    void aDeletedChatIsGone() {
+        String id = create("{}");
+        assertThat(browser.delete("/conversations/" + id).status()).isEqualTo(204);
+        browser.get("/conversations/" + id).expectProblem(404, "NOT_FOUND");
+        browser.delete("/conversations/" + id).expectProblem(404, "NOT_FOUND");
+    }
+
+    @Test
     void listParametersAreChecked() {
         create("{}");
         assertThat(browser.get("/conversations?status=archived").expect(200, "ConversationPage").<List<?>>at("$.items")).isEmpty();

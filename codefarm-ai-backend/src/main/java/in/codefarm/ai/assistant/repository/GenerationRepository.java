@@ -51,11 +51,12 @@ public class GenerationRepository {
                 .optional();
     }
 
-    public void markStarted(UUID id, Instant at) {
-        jdbc.sql("UPDATE generations SET status = 'RUNNING', started_at = :at WHERE id = :id")
+    /** Returns false if it no longer exists. */
+    public boolean markStarted(UUID id, Instant at) {
+        return jdbc.sql("UPDATE generations SET status = 'RUNNING', started_at = :at WHERE id = :id")
                 .param("id", id)
                 .param("at", utc(at))
-                .update();
+                .update() == 1;
     }
 
     public void markCompleted(UUID id, LLMEvent.Finished finished, Truncation truncation, Instant firstTokenAt, Instant at) {

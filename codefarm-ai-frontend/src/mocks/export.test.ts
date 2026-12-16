@@ -6,7 +6,7 @@ import { exportFileName, exportMarkdown } from './export'
 describe('export', () => {
   it('makes safe file names', () => {
     expect(exportFileName('pgvector: HNSW vs IVFFlat', 'markdown')).toBe('pgvector-hnsw-vs-ivfflat.md')
-    expect(exportFileName('Café ☕ notes', 'json')).toBe('cafe-notes.json')
+    expect(exportFileName('Résumé ☕ notes', 'json')).toBe('resume-notes.json')
     expect(exportFileName('???', 'markdown')).toBe('conversation.md')
   })
 

@@ -10,6 +10,8 @@ import in.codefarm.ai.assistant.service.GenerationRecoveryTrigger;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.contract.OpenApiContract;
+import in.codefarm.ai.conversation.repository.ConversationSearchQuery;
+import in.codefarm.ai.jobs.service.JobWorker;
 import in.codefarm.ai.llm.Cancellation;
 import in.codefarm.ai.llm.FinishReason;
 import in.codefarm.ai.llm.LLMEvent;
@@ -59,12 +61,16 @@ class ChatTest {
     @Autowired @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings;
     @MockitoBean LLMGateway gateway;
 
+    @Autowired JobWorker jobs;
+    @Autowired ConversationSearchQuery searchQuery;
+
     private final List<LLMRequest> requests = new CopyOnWriteArrayList<>();
     private Browser browser;
     private String chat;
 
     @BeforeEach
     void setUp() {
+        jdbc.sql("DELETE FROM jobs").update();
         browser = Browser.signedIn(mvc);
         chat = newChat("{}");
         model((out, cancellation) -> {
@@ -457,6 +463,191 @@ class ChatTest {
         assertThat(requests).isEmpty();
     }
 
+    private Browser.Reply chat() {
+        return browser.get("/conversations/" + chat).expect(200, "Conversation");
+    }
+
+    private static Script saying(String text) {
+        return (out, cancellation) -> {
+            out.accept(new LLMEvent.ContentDelta(text));
+            out.accept(DONE);
+        };
+    }
+
+    @Test
+    void aChatIsNamedByTheModel_afterTheFirstAnswer() {
+        ask("What is a consumer group in Kafka, please?");
+        Browser.Reply before = chat();
+        assertThat(before.<String>at("$.title")).isEqualTo("What is a consumer group in");
+        assertThat(before.<String>at("$.titleSource")).isEqualTo("default");
+
+        model(saying("\"Kafka Consumer Groups\""));
+        assertThat(jobs.runNext()).isTrue();
+        Browser.Reply after = chat();
+        assertThat(after.<String>at("$.title")).isEqualTo("Kafka Consumer Groups");
+        assertThat(after.<String>at("$.titleSource")).isEqualTo("generated");
+        assertThat(after.<String>at("$.updatedAt")).isEqualTo(before.at("$.updatedAt"));
+        LLMRequest request = requests.getLast();
+        assertThat(request.thinking()).isFalse();
+        assertThat(request.model().id()).isEqualTo("qwen2.5-7b");
+        assertThat(request.messages().getFirst().text()).contains("What is a consumer group in Kafka, please?", "Hello there");
+
+        ask("And a topic?");
+        assertThat(jobs.runNext()).as("one title is enough").isFalse();
+        assertThat(chat().<String>at("$.title")).isEqualTo("Kafka Consumer Groups");
+    }
+
+    @Test
+    void aModelThatThinksGetsRoomForIt() {
+        events(send("{\"clientMessageId\":\"%s\",\"text\":\"Hi\",\"modelId\":\"deepseek-r1\"}".formatted(UUID.randomUUID()))
+                .expect(202, "SendMessageAccepted").at("$.generationId"), "", Map.of());
+        model((out, cancellation) -> {
+            out.accept(new LLMEvent.ThinkingDelta("They want a title"));
+            saying("A greeting").play(out, cancellation);
+        });
+        assertThat(jobs.runNext()).isTrue();
+        assertThat(requests.getLast().maxOutputTokens()).isEqualTo(1000);
+        assertThat(chat().<String>at("$.title")).isEqualTo("A greeting");
+    }
+
+    @Test
+    void aFailedTitleLeavesTheChatAlone_andIsTriedAgain() {
+        ask("First question");
+        model((out, cancellation) -> {
+            throw new ApiException(ErrorCode.MODEL_UNAVAILABLE, "Can't reach the model.");
+        });
+        assertThat(jobs.runNext()).isTrue();
+        assertThat(chat().<String>at("$.title")).isEqualTo("First question");
+        model(saying("Better title"));
+        ask("Second question");
+        assertThat(chat().<String>at("$.title")).as("still the first message").isEqualTo("First question");
+        jdbc.sql("UPDATE jobs SET run_after = now()").update();
+        assertThat(jobs.runNext()).isTrue();
+        assertThat(chat().<String>at("$.title")).isEqualTo("Better title");
+        assertThat(jobs.runNext()).isFalse();
+    }
+
+    @Test
+    void aNameTheUserChoseIsNeverReplaced() {
+        ask("Hi");
+        model((out, cancellation) -> {
+            browser.patch("/conversations/" + chat, "{\"title\":\"Mine\"}").expect(200, "Conversation");
+            saying("Model's idea").play(out, cancellation);
+        });
+        jobs.runNext();
+        assertThat(chat().<String>at("$.title")).isEqualTo("Mine");
+        chat = newChat("{\"isTemporary\":true}");
+        ask("Hi");
+        assertThat(jobs.runNext()).as("temporary chats aren't listed").isFalse();
+    }
+
+    @Test
+    void anAnswerInterruptsATitle_whichComesLater() {
+        ask("Hi");
+        model((out, cancellation) -> {
+            String other = newChat("{}");
+            model(saying("Other answer"));
+            String generation = browser.post("/conversations/" + other + "/messages", message(UUID.randomUUID(), "Quick"))
+                    .expect(202, "SendMessageAccepted").at("$.generationId");
+            assertThat(cancellation.isCancelled()).isTrue();
+            assertThat(events(generation, "", Map.of()).getLast().name()).isEqualTo("generation_completed");
+        });
+        assertThat(jobs.runNext()).isTrue();
+        assertThat(chat().<String>at("$.titleSource")).isEqualTo("default");
+        assertThat(jdbc.sql("SELECT attempts FROM jobs WHERE dedupe_key = :chat").param("chat", chat).query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void deletingAChatStopsItsAnswer() throws Exception {
+        CountDownLatch stopped = new CountDownLatch(1);
+        model((out, cancellation) -> {
+            sayOneWordThenWait(out, cancellation);
+            stopped.countDown();
+        });
+        String generation = send(UUID.randomUUID(), "Hi").at("$.generationId");
+        awaitStarted(generation);
+        assertThat(browser.delete("/conversations/" + chat).status()).isEqualTo(204);
+        assertThat(stopped.await(5, TimeUnit.SECONDS)).isTrue();
+        browser.get("/conversations/" + chat + "/messages").expectProblem(404, "NOT_FOUND");
+        browser.get("/generations/" + generation).expectProblem(404, "NOT_FOUND");
+        assertThat(jdbc.sql("SELECT count(*) FROM messages WHERE conversation_id = :id").param("id", UUID.fromString(chat))
+                .query(Long.class).single()).isZero();
+        chat = newChat("{}");
+        model(saying("The line is free"));
+        ask("Next");
+    }
+
+    private List<String> found(String query) {
+        return browser.get("/conversations/search?q=" + query)
+                .expect(200, "ConversationSearchResult").at("$.items[*].conversation.id");
+    }
+
+    @Test
+    void searchFindsWordsInMessagesAndTitles() {
+        model(saying("Set **group.instance.id** and max_poll_records. कंज्यूमर too."));
+        ask("How does rebalancing work?");
+        browser.patch("/conversations/" + chat, "{\"title\":\"Kafka notes\"}");
+        String kafka = chat;
+        chat = newChat("{\"title\":\"Kafka streams\"}");
+
+        assertThat(found("instance")).containsExactly(kafka);
+        assertThat(found("REBAL")).as("the start of a word").containsExactly(kafka);
+        assertThat(found("balancing")).as("not the middle").isEmpty();
+        assertThat(found("poll records")).containsExactly(kafka);
+        assertThat(found("कंज्यू")).containsExactly(kafka);
+        assertThat(found("notes rebalancing")).as("title and message together").containsExactly(kafka);
+        assertThat(found("kafka")).as("newest first").containsExactly(chat, kafka);
+        assertThat(found("kafka zookeeper")).isEmpty();
+        assertThat(found("?? ' :* !( —")).isEmpty();
+        assertThat(found("kafka — “notes”")).containsExactly(kafka);
+
+        Browser.Reply hit = browser.get("/conversations/search?q=instance");
+        assertThat(hit.<String>at("$.items[0].snippet")).startsWith("Set group.instance.id and");
+        assertThat(browser.get("/conversations/search?q=streams").<String>at("$.items[0].messageId")).isNull();
+        assertThat(browser.get("/conversations/search?q=kafka&limit=1").<List<?>>at("$.items")).hasSize(1);
+        browser.get("/conversations/search?q= a ").expectProblem(400, "VALIDATION_FAILED");
+        browser.get("/conversations/search").expectProblem(400, "VALIDATION_FAILED");
+    }
+
+    @Test
+    void searchSeesOtherBranches_butNotOtherUsersOrTemporaryChats() {
+        model(saying("The zebra version"));
+        ask("Hi");
+        model(saying("The second version"));
+        events(browser.post("/messages/" + thread().<String>at("$.activeLeafMessageId") + "/regenerate", "{}").at("$.generationId"), "", Map.of());
+        assertThat(found("zebra")).containsExactly(chat);
+
+        Browser owner = browser;
+        browser = Browser.signedIn(mvc);
+        assertThat(found("zebra")).isEmpty();
+        // The service filters again, so ask the query itself too.
+        assertThat(searchQuery.search(UUID.fromString(browser.get("/auth/me").at("$.id")), "zebra", 10)).isEmpty();
+        browser = owner;
+        chat = newChat("{\"isTemporary\":true}");
+        ask("A secret giraffe");
+        assertThat(found("giraffe")).isEmpty();
+    }
+
+    @Test
+    void aChatIsExported() throws Exception {
+        model((out, cancellation) -> {
+            out.accept(new LLMEvent.ThinkingDelta("Private thoughts"));
+            saying("An answer with an é").play(out, cancellation);
+        });
+        ask("A question");
+        browser.patch("/conversations/" + chat, "{\"title\":\"Café notes\"}");
+        Browser.Reply markdown = browser.get("/conversations/" + chat + "/export");
+        assertThat(markdown.response().getHeader("Content-Disposition")).isEqualTo("attachment; filename=\"cafe-notes.md\"");
+        assertThat(markdown.response().getContentType()).isEqualTo("text/markdown;charset=UTF-8");
+        assertThat(markdown.body())
+                .startsWith("# Café notes\n\n_Exported from Codefarm AI on ")
+                .endsWith("\n## You\n\nA question\n\n## Codefarm AI (qwen2.5-7b)\n\nAn answer with an é\n")
+                .doesNotContain("Private thoughts");
+        Browser.Reply json = browser.get("/conversations/" + chat + "/export?format=json").expect(200, "ConversationExport");
+        assertThat(json.<List<?>>at("$.messages")).hasSize(2);
+        browser.get("/conversations/" + chat + "/export?format=pdf").expectProblem(400, "VALIDATION_FAILED");
+    }
+
     /** Covers every endpoint with an id in its path, so a new one is tested without anyone remembering to. */
     @Test
     void anotherUserCannotReachAnything() {
@@ -464,6 +655,8 @@ class ChatTest {
         Browser other = Browser.signedIn(mvc);
         Map<String, String> ids = Map.of("{conversationId}", chat, "{generationId}", generation,
                 "{messageId}", thread().at("$.activeLeafMessageId"));
+        // Valid for every endpoint, so that none of them stops at the body.
+        String anyBody = "{\"clientMessageId\":\"%s\",\"text\":\"Hi\",\"title\":\"Hi\"}".formatted(UUID.randomUUID());
         List<String> checked = new ArrayList<>();
         mappings.getHandlerMethods().keySet().forEach(info -> {
             for (String pattern : info.getPatternValues()) {
@@ -477,14 +670,14 @@ class ChatTest {
                 assertThat(path).as("This test has no id for a variable in the path").doesNotContain("{");
                 for (var method : info.getMethodsCondition().getMethods()) {
                     Browser.Reply reply = other.send(HttpMethod.valueOf(method.name()), path,
-                            method.name().equals("GET") ? null : message(UUID.randomUUID(), "Hi"), Map.of());
+                            method.name().equals("GET") ? null : anyBody, Map.of());
                     reply.expectProblem(404, "NOT_FOUND");
                     assertThat(reply.body()).doesNotContain("secret");
                     checked.add(method + " " + pattern);
                 }
             }
         });
-        assertThat(checked).hasSizeGreaterThanOrEqualTo(7);
+        assertThat(checked).hasSizeGreaterThanOrEqualTo(10);
         assertThat(other.get("/conversations").expect(200, "ConversationPage").<List<?>>at("$.items")).isEmpty();
         assertThat(thread().<List<?>>at("$.messages")).hasSize(2);
     }

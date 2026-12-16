@@ -1,35 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { openMenuIfNeeded, sendFromComposer } from '../e2e/fixtures'
-
-const PASSWORD = 'correct horse battery'
-const LAST_WORDS = 'these are its last words.'
-
-const answer = (page: Page) => page.getByTestId('assistant-message').last()
-const answerText = (page: Page) => answer(page).getByTestId('answer-text')
-const welcome = (page: Page) => page.getByRole('heading', { name: 'What are you learning today?' })
-
-async function register(page: Page): Promise<string> {
-  const email = `${randomUUID()}@example.com`
-  await page.goto('/register')
-  await page.getByLabel('Name').fill('Test User')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(PASSWORD)
-  await page.getByLabel('Password').press('Enter')
-  await expect(welcome(page)).toBeVisible()
-  return email
-}
+import { answer, answerText, expectComplete, LAST_WORDS, PASSWORD, register, welcome } from './helpers'
 
 async function signOut(page: Page) {
   await openMenuIfNeeded(page)
   await page.getByRole('button', { name: /^Account:/ }).click()
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login/)
-}
-
-async function expectComplete(page: Page) {
-  await expect(answer(page)).toHaveAttribute('data-status', /complete/, { timeout: 30_000 })
-  await expect(answerText(page)).toContainText(LAST_WORDS)
 }
 
 async function anotherVisitor(browser: Browser, baseURL: string | undefined) {

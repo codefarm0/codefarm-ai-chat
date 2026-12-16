@@ -1,12 +1,14 @@
 /**
- * The mock's stand-in for Postgres full-text search (Milestone 3). Close enough for the UI:
- * every word of the query must appear somewhere in the conversation (title or any message,
- * on any branch), and the snippet is cut around the first match.
+ * The mock's stand-in for Postgres full-text search. Every word of the query must start a word
+ * somewhere in the conversation (title or any message, on any branch), and the snippet is cut
+ * around the first match.
  */
 import type { ContentPart, Conversation, ConversationSearchHit } from '@/api/types'
 
 const SNIPPET_CHARS = 160
 const LEAD_CHARS = 50
+/** ASCII signs and spaces, like the server's search_words(). */
+const WORD_BREAK = /[^a-z0-9\u0080-\uffff]+/
 
 export interface SearchableMessage {
   id: string
@@ -27,7 +29,7 @@ export const plainText = (content: ContentPart[]) =>
 export const queryTerms = (q: string) =>
   q
     .toLowerCase()
-    .split(/\s+/)
+    .split(WORD_BREAK)
     .filter((t) => t.length > 0)
 
 /** About SNIPPET_CHARS of text, starting a little before `index`, on word boundaries. */
@@ -56,8 +58,8 @@ export function matchConversation(
   const texts = [...messages]
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .map((m) => ({ id: m.id, text: plainText(m.content) }))
-  const haystack = [conversation.title, ...texts.map((t) => t.text)].join('\n').toLowerCase()
-  if (!terms.every((t) => haystack.includes(t))) return null
+  const haystack = ` ${[conversation.title, ...texts.map((t) => t.text)].join(' ').toLowerCase().split(WORD_BREAK).join(' ')}`
+  if (!terms.every((t) => haystack.includes(` ${t}`))) return null
 
   const phrase = terms.join(' ')
   for (const needle of [phrase, ...terms]) {

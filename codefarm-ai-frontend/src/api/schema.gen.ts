@@ -256,7 +256,9 @@ export interface paths {
         /**
          * Full-text search over the user's conversation titles and messages
          * @description Searches every message in the conversation tree, not only the active branch, plus the
-         *     title. Temporary chats are left out. Results are ordered by most recently updated.
+         *     title. Every word must occur somewhere in the chat, at least as the start of a word, so
+         *     `rebal` finds "rebalancing". Signs are ignored. Temporary chats are left out. Results are
+         *     ordered by most recently updated.
          */
         get: operations["searchConversations"];
         put?: never;
@@ -728,7 +730,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             title: string;
-            /** @enum {string} */
+            /**
+             * @description `default` is "New chat", then the first words of the first message. A background job
+             *     replaces it with a `generated` title soon after the first answer.
+             * @enum {string}
+             */
             titleSource: "default" | "generated" | "user";
             status: components["schemas"]["ConversationStatus"];
             isTemporary: boolean;

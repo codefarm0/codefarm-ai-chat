@@ -35,6 +35,11 @@ public class TestCodefarmAiApplication {
     private static void answer(JsonNode request, StubOllama.Reply reply) throws IOException, InterruptedException {
         JsonNode messages = request.get("messages");
         String question = messages.get(messages.size() - 1).get("content").asString();
+        if (question.startsWith("Write a title")) {
+            reply.say("\"A title from the stub\"");
+            reply.done("stop", 40, 6);
+            return;
+        }
         int questions = 0;
         for (JsonNode message : messages) {
             questions += message.get("role").asString().equals("user") ? 1 : 0;
