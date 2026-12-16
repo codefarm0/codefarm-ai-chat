@@ -80,6 +80,13 @@ class OllamaGatewayTest {
     }
 
     @Test
+    void instructionsAreASystemMessage() {
+        gateway.stream(new LLMRequest(request().model(), List.of(
+                new LLMMessage(LLMMessage.Role.SYSTEM, "Be brief"), new LLMMessage(LLMMessage.Role.USER, "Hi"))), new Cancellation(), events::add);
+        assertThat(ollama.requests.getFirst().get("messages").findValuesAsString("role")).containsExactly("system", "user");
+    }
+
+    @Test
     void thinkingIsKeptApart() {
         ollama.script((request, reply) -> {
             reply.think("Hmm");

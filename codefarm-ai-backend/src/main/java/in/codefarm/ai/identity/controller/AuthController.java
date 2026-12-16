@@ -3,6 +3,7 @@ package in.codefarm.ai.identity.controller;
 import in.codefarm.ai.identity.CurrentUser;
 import in.codefarm.ai.identity.dto.LoginRequest;
 import in.codefarm.ai.identity.dto.RegisterRequest;
+import in.codefarm.ai.identity.dto.UpdateUserRequest;
 import in.codefarm.ai.identity.dto.UserResponse;
 import in.codefarm.ai.identity.security.SessionSignIn;
 import in.codefarm.ai.identity.service.AccountService;
@@ -11,6 +12,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -51,5 +53,10 @@ class AuthController {
     @GetMapping("/me")
     UserResponse me() {
         return accounts.get(currentUser.id());
+    }
+
+    @PatchMapping("/me")
+    UserResponse updateMe(@Valid @RequestBody UpdateUserRequest body) {
+        return accounts.rename(currentUser.id(), body.displayName().strip());
     }
 }

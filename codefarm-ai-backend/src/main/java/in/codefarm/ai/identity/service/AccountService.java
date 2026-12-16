@@ -58,6 +58,11 @@ public class AccountService {
                 .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED, "This account no longer exists."));
     }
 
+    public UserResponse rename(UUID userId, String displayName) {
+        users.updateDisplayName(userId, displayName);
+        return get(userId);
+    }
+
     private static String normalise(String email) {
         return email.strip().toLowerCase(Locale.ROOT);
     }

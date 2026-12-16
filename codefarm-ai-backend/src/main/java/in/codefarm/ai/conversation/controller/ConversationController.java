@@ -10,6 +10,7 @@ import in.codefarm.ai.conversation.dto.ConversationStatus;
 import in.codefarm.ai.conversation.dto.CreateConversationRequest;
 import in.codefarm.ai.conversation.dto.ExportFormat;
 import in.codefarm.ai.conversation.dto.MessageThreadResponse;
+import in.codefarm.ai.conversation.dto.SetActiveLeafRequest;
 import in.codefarm.ai.conversation.dto.UpdateConversationRequest;
 import in.codefarm.ai.conversation.service.ConversationService;
 import in.codefarm.ai.identity.CurrentUser;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -99,6 +101,11 @@ class ConversationController {
     @GetMapping("/{conversationId}")
     ConversationResponse getConversation(@PathVariable UUID conversationId) {
         return conversations.get(currentUser.id(), conversationId);
+    }
+
+    @PutMapping("/{conversationId}/active-leaf")
+    MessageThreadResponse setActiveLeaf(@PathVariable UUID conversationId, @Valid @RequestBody SetActiveLeafRequest request) {
+        return conversations.switchTo(currentUser.id(), conversationId, request.messageId());
     }
 
     @GetMapping("/{conversationId}/messages")

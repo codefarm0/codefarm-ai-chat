@@ -1,5 +1,6 @@
 package in.codefarm.ai.assistant.controller;
 
+import in.codefarm.ai.assistant.dto.EditMessageRequest;
 import in.codefarm.ai.assistant.dto.RegenerateRequest;
 import in.codefarm.ai.assistant.dto.SendMessageAccepted;
 import in.codefarm.ai.assistant.dto.SendMessageRequest;
@@ -32,6 +33,12 @@ class MessageController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     SendMessageAccepted sendMessage(@PathVariable UUID conversationId, @Valid @RequestBody SendMessageRequest request) {
         return answers.send(currentUser.id(), conversationId, request);
+    }
+
+    @PostMapping("/messages/{messageId}/edit")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    SendMessageAccepted editMessage(@PathVariable UUID messageId, @Valid @RequestBody EditMessageRequest request) {
+        return answers.edit(currentUser.id(), messageId, request);
     }
 
     @PostMapping("/messages/{messageId}/regenerate")

@@ -55,6 +55,9 @@ public class TestCodefarmAiApplication {
             reply.sayWords("It breaks off in the middle", Duration.ofMillis(40));
             return;
         }
+        if (messages.get(0).get("content").asString().contains("like a pirate")) {
+            reply.say("Arr! ");
+        }
         Duration pause = Duration.ofMillis(question.contains("slow") ? 150 : 40);
         int repeat = question.contains("long") ? 20 : 1;
         for (int i = 0; i < repeat; i++) {

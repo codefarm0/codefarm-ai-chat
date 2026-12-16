@@ -23,6 +23,13 @@ public interface Conversations {
     Turn addTurn(OpenConversation conversation, NewTurn turn);
 
     /**
+     * Adds another version of a user's message, with an empty answer below it, and makes that answer
+     * the active leaf. Ignores the parent in {@code turn}. Throws {@code VALIDATION_FAILED} if the
+     * message isn't the user's own.
+     */
+    Turn addTurnBeside(OpenConversation conversation, UUID questionId, NewTurn turn);
+
+    /**
      * Adds an empty answer next to an existing one, and makes it the active leaf. Throws
      * {@code VALIDATION_FAILED} if the message isn't an answer.
      */

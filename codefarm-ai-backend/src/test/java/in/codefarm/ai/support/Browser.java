@@ -55,6 +55,10 @@ public class Browser {
         return send(HttpMethod.PATCH, path, json, Map.of());
     }
 
+    public Reply put(String path, String json) {
+        return send(HttpMethod.PUT, path, json, Map.of());
+    }
+
     public Reply delete(String path) {
         return send(HttpMethod.DELETE, path, null, Map.of());
     }

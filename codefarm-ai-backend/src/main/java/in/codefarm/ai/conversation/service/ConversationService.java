@@ -14,7 +14,6 @@ import in.codefarm.ai.conversation.dto.MessageResponse;
 import in.codefarm.ai.conversation.dto.MessageThreadResponse;
 import in.codefarm.ai.conversation.dto.UpdateConversationRequest;
 import in.codefarm.ai.conversation.entity.ConversationEntity;
-import in.codefarm.ai.conversation.entity.MessageEntity;
 import in.codefarm.ai.conversation.repository.ConversationListQuery;
 import in.codefarm.ai.conversation.repository.ConversationListQuery.Leaf;
 import in.codefarm.ai.conversation.repository.ConversationListQuery.Position;
@@ -23,9 +22,9 @@ import in.codefarm.ai.conversation.repository.ConversationRepository;
 import in.codefarm.ai.conversation.repository.ConversationSearchQuery;
 import in.codefarm.ai.conversation.repository.ConversationSearchQuery.Hit;
 import in.codefarm.ai.conversation.repository.MessageRepository;
-import in.codefarm.ai.conversation.repository.MessageRepository.ThreadRow;
 import in.codefarm.ai.llm.Model;
 import in.codefarm.ai.llm.ModelCatalog;
+import in.codefarm.ai.settings.UserPreferences;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +46,7 @@ public class ConversationService {
     private final ConversationListQuery list;
     private final MessageRepository messages;
     private final ModelCatalog models;
+    private final UserPreferences preferences;
     private final ConversationSearchQuery search;
     private final ApplicationEventPublisher events;
 
@@ -55,18 +55,20 @@ public class ConversationService {
             ConversationListQuery list,
             MessageRepository messages,
             ModelCatalog models,
+            UserPreferences preferences,
             ConversationSearchQuery search,
             ApplicationEventPublisher events) {
         this.conversations = conversations;
         this.list = list;
         this.messages = messages;
         this.models = models;
+        this.preferences = preferences;
         this.search = search;
         this.events = events;
     }
 
     public ConversationResponse create(UUID userId, CreateConversationRequest request) {
-        Model model = request.modelId() == null ? models.defaultModel() : models.get(request.modelId());
+        Model model = request.modelId() == null ? preferences.modelForNewChats(userId) : models.get(request.modelId());
         boolean titled = request.title() != null && !request.title().isBlank();
         Instant now = Instant.now();
         ConversationEntity created = conversations.save(new ConversationEntity(
@@ -112,7 +114,7 @@ public class ConversationService {
         UUID leaf = conversation.activeLeafMessageId();
         List<MessageResponse> thread = leaf == null
                 ? List.of()
-                : messages.threadTo(leaf).stream().map(ConversationService::toResponse).toList();
+                : messages.threadTo(leaf).stream().map(MessageResponses::from).toList();
         return new MessageThreadResponse(conversationId, leaf, thread);
     }
 
@@ -130,11 +132,26 @@ public class ConversationService {
                 conversationId,
                 userId,
                 request.title() == null ? null : request.title().strip(),
-                request.status() == null ? null : request.status().name());
+                request.status() == null ? null : request.status().name(),
+                request.defaultModelId() == null ? null : models.get(request.defaultModelId()).id());
         if (updated == 0) {
             throw notFound();
         }
         return get(userId, conversationId);
+    }
+
+    /** Shows the branch that goes through this message. The choice is stored, so it survives a refresh. */
+    @Transactional
+    public MessageThreadResponse switchTo(UUID userId, UUID conversationId, UUID messageId) {
+        conversations.findWithLockByIdAndUserId(conversationId, userId).orElseThrow(ConversationService::notFound);
+        UUID end = messages.findEndOfBranch(conversationId, messageId)
+                .orElseThrow(() -> new ApiException(ErrorCode.VALIDATION_FAILED, "That message isn't in this chat."));
+        Leaf leaf = list.find(userId, conversationId).leaf();
+        if (leaf != null && leaf.activeGenerationId() != null) {
+            throw new ApiException(ErrorCode.GENERATION_ACTIVE, "Wait for the current answer, or stop it first.");
+        }
+        conversations.showBranch(conversationId, userId, end);
+        return thread(userId, conversationId);
     }
 
     /** The lock waits for a send that is being saved, so that its answer is stopped as well. */
@@ -195,20 +212,5 @@ public class ConversationService {
                 row.leaf() == null ? null : row.leaf().activeGenerationId(),
                 c.createdAt(),
                 c.updatedAt());
-    }
-
-    private static MessageResponse toResponse(ThreadRow row) {
-        MessageEntity m = row.message();
-        return new MessageResponse(
-                m.id(),
-                m.conversationId(),
-                m.parentMessageId(),
-                m.role(),
-                m.content(),
-                m.status(),
-                m.modelId(),
-                m.generationId(),
-                new MessageResponse.Siblings(row.siblingIds(), row.siblingIds().indexOf(m.id())),
-                m.createdAt());
     }
 }

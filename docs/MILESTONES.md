@@ -30,8 +30,8 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | 1 Accounts and conversations | Login, persisted chats, stubbed reply that streams | [Doc](milestones/M1-accounts-and-conversations.md). 54 backend + 172 web + 140 mock e2e + 12 real e2e tests. ADRs 008, 009, 011 |
 | ✅ | 2 Streaming assistant | Real Ollama answers, stop, retry, one answer at a time | [Doc](milestones/M2-streaming-assistant.md). 75 backend + 172 web + 140 mock e2e + 20 real e2e tests. ADRs 006, 021 |
 | ✅ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | [Doc](milestones/M3-everyday-chat.md). 109 backend + 174 web + 140 mock e2e + 30 real e2e tests. ADRs 010, 022 |
-| ⬜ | 4 Branching and model controls | Edit/regenerate siblings, model picker, reasoning | Next |
-| ⬜ | 5 Context engine | Budgets, summaries, context manifest | |
+| ✅ | 4 Branching and model controls | Edit/regenerate siblings, model picker, settings, feedback | [Doc](milestones/M4-branching-and-model-controls.md). 129 backend + 174 web + 140 mock e2e + 42 real e2e tests. ADR 023 |
+| ⬜ | 5 Context engine | Budgets, summaries, context manifest | Next |
 | ⬜ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | |
 | ⬜ | 7 Grounded answers and projects | Citations, projects, retrieval evals | |
 | ⬜ | 8 Controlled tools | Registry, tool loop, approvals | |
@@ -40,9 +40,25 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 4 Branching and model controls
+## Current milestone: 5 Context engine
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>4 Branching and model controls checklist (done)</summary>
+
+- [x] Edit a message as a new version; the original keeps its follow-ups
+- [x] Switch versions; the choice survives a refresh and is refused while answering
+- [x] Change the model of a chat; default model for new chats
+- [x] Custom instructions as a system message, counted in the context budget, checked with all four real models
+- [x] Thumbs up or down on answers
+- [x] Temporary chats deleted 24 hours after their last message
+- [x] Change the display name
+- [x] Reasoning apart from the answer and not sent back (done in Milestone 2, still tested)
+- [x] `settings` real in `pnpm dev:hybrid`; usage and account data stay mocked until Milestone 12
+- [x] ADR 023; milestone doc `milestones/M4-branching-and-model-controls.md`
+
+</details>
 
 <details>
 <summary>3 Everyday chat experience checklist (done)</summary>
@@ -212,3 +228,6 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-15 | Spring Boot stays on 4.1 and Spring AI on 2.0 for now, as decided in the plan. Both have newer releases |
 | 2026-12-15 | Milestone 3 done. Rename, archive, delete, search and export are real. A job queue in Postgres names chats (ADR 010) |
 | 2026-12-15 | `deepseek-r1` ignores `think: false`, so thinking models get more room for a title |
+| 2026-12-16 | Milestone 4 done. Editing, switching versions, models, settings and feedback are real. The contract needed no change since F4 |
+| 2026-12-16 | Screenshots with a real model found Cancel and Send on separate lines in the edit box on phones. Fixed |
+| 2026-12-16 | `pnpm e2e` now starts its own server on port 5175. It used to share 5173, so a running `pnpm dev:hybrid` sent the mock tests to the real backend |

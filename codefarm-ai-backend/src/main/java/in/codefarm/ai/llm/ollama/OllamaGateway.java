@@ -24,6 +24,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -114,6 +115,7 @@ class OllamaGateway implements LLMGateway {
 
     private static Message toSpringMessage(LLMMessage message) {
         return switch (message.role()) {
+            case SYSTEM -> new SystemMessage(message.text());
             case USER -> new UserMessage(message.text());
             case ASSISTANT -> new AssistantMessage(message.text());
         };

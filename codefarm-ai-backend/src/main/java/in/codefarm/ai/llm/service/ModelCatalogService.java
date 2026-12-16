@@ -42,10 +42,13 @@ public class ModelCatalogService implements ModelCatalog {
 
     @Override
     public Model get(String modelId) {
-        return models().stream()
-                .filter(m -> m.id().equals(modelId))
-                .findFirst()
+        return find(modelId)
                 .orElseThrow(() -> new ApiException(ErrorCode.MODEL_NOT_FOUND, "No model called " + modelId + "."));
+    }
+
+    @Override
+    public Optional<Model> find(String modelId) {
+        return models().stream().filter(m -> m.id().equals(modelId)).findFirst();
     }
 
     @Override
