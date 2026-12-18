@@ -171,11 +171,23 @@ test.describe('passage search', () => {
     await page.getByRole('searchbox', { name: 'Search your files' }).press('Enter')
     const passage = page.getByTestId('passage').filter({ hasText: 'zebra.md' })
     await expect(passage.getByTestId('passage-ranks')).toHaveText('Meaning #1 · Words #1')
+    await expect(passage.getByTestId('passage-similarity')).toHaveText(/^Similarity 0\.\d\d$/)
+    await expect(passage.getByTestId('passage-meaning-only')).toHaveCount(0)
 
+    const search = page.getByRole('searchbox', { name: 'Search your files' })
+    await search.fill('parrot')
+    await search.press('Enter')
+    await expect(page.getByTestId('meaning-only-note')).toContainText('None of these passages share a word with your question')
+    await expect(passage.getByTestId('passage-meaning-only')).toHaveText('Similar in meaning only · no matching words')
+
+    await search.fill('zebra')
+    await search.press('Enter')
+    await expect(page.getByTestId('meaning-only-note')).toHaveCount(0)
     await useToolbar(page, (panel) => panel.getByRole('checkbox', { name: 'Ollama not running' }).check())
     await page.getByRole('button', { name: 'Search', exact: true }).click()
     await expect(page.getByRole('note')).toContainText('only exact words were searched')
     await expect(passage.getByTestId('passage-ranks')).toHaveText('Words #1')
+    await expect(passage.getByTestId('passage-similarity')).toHaveCount(0)
   })
 })
 

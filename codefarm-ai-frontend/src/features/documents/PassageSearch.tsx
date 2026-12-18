@@ -5,7 +5,7 @@ import { ApiError } from '@/api/client'
 import { SEARCH_MIN_CHARS, usePassageSearch } from '@/api/queries'
 import type { DocumentPassage } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { describeRanks, locatePassage } from './describe'
+import { describeRanks, formatSimilarity, isMeaningOnly, locatePassage } from './describe'
 
 function PassageCard({ passage: p }: { passage: DocumentPassage }) {
   const [open, setOpen] = useState(false)
@@ -20,6 +20,16 @@ function PassageCard({ passage: p }: { passage: DocumentPassage }) {
         </span>
       </div>
       {where && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{where}</span>}
+      {(isMeaningOnly(p) || p.similarity !== null) && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          {isMeaningOnly(p) && (
+            <span className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground" data-testid="passage-meaning-only">
+              Similar in meaning only · no matching words
+            </span>
+          )}
+          {p.similarity !== null && <span data-testid="passage-similarity">{formatSimilarity(p.similarity)}</span>}
+        </div>
+      )}
       <p className="text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{long && !open ? `${p.text.slice(0, 300).trimEnd()}…` : p.text}</p>
       {long && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="-my-1.5 flex h-11 items-center self-start text-xs font-medium text-accent-foreground underline underline-offset-2">
@@ -86,6 +96,12 @@ export function PassageSearch() {
         <p role="note" className="flex items-start gap-2 rounded-[10px] border border-warning-border bg-warning px-3 py-2.5 text-[13px] text-warning-foreground">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
           Couldn’t reach the embedding model, so only exact words were searched. Start Ollama to search by meaning too.
+        </p>
+      )}
+      {result && result.items.length > 0 && result.items.every(isMeaningOnly) && (
+        <p role="note" data-testid="meaning-only-note" className="rounded-[10px] border border-border-subtle bg-muted px-3 py-2.5 text-[13px] text-muted-foreground">
+          None of these passages share a word with your question. A search by meaning always returns the closest passages, even when none of them fit, and
+          a similarity score can’t tell them apart: an unrelated word can score as high as a good question.
         </p>
       )}
       {result?.items.length === 0 && <p className="text-[13px] text-muted-foreground">Nothing found. Only files that are ready are searched.</p>}

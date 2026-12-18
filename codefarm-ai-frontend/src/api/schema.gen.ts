@@ -1057,6 +1057,8 @@ export interface components {
             text: string;
             /** @description Combined from the two ranks. Only useful for comparing passages of one search */
             score: number;
+            /** @description Cosine similarity to the question, from the search by meaning. Null if it wasn't found that way. A search by meaning always returns its nearest passages, and an unrelated question can score as high as a good one, so this is no measure of relevance */
+            similarity: number | null;
             /** @description Place in the search by meaning. Null if it wasn't found that way */
             meaningRank: number | null;
             /** @description Place in the search by words. Null if it wasn't found that way */

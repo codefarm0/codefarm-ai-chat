@@ -128,8 +128,10 @@ export function searchPassages(library: Document[], q: string, limit: number, by
     const wordRank = p.hits > 0 ? i + 1 : null
     const meaningRank = byMeaning ? i + 1 : null
     if (wordRank === null && meaningRank === null) return []
+    // Like the real model: close together, whether the passage fits or not.
+    const similarity = meaningRank ? Math.round((0.58 - 0.03 * i + (p.hits > 0 ? 0.05 : 0)) * 100) / 100 : null
     const score = [meaningRank, wordRank].reduce<number>((sum, rank) => sum + (rank ? 1 / (60 + rank) : 0), 0)
-    return [{ documentId: p.d.id, fileName: p.d.fileName, chunkIndex: 0, page: p.page, heading: p.heading, text: p.text, score, meaningRank, wordRank }]
+    return [{ documentId: p.d.id, fileName: p.d.fileName, chunkIndex: 0, page: p.page, heading: p.heading, text: p.text, score, similarity, meaningRank, wordRank }]
   })
   return { items: items.slice(0, limit), byMeaning }
 }

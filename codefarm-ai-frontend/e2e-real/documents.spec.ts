@@ -25,6 +25,12 @@ test('a file is uploaded, processed, found and deleted', async ({ page }) => {
   await expect(passage).toHaveCount(1)
   await expect(passage).toContainText('keeps its partitions')
   await expect(passage.getByTestId('passage-ranks')).toHaveText('Meaning #1 · Words #1')
+  await expect(page.getByTestId('meaning-only-note')).toHaveCount(0)
+
+  await page.getByRole('searchbox', { name: 'Search your files' }).fill('parrot')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(passage.getByTestId('passage-meaning-only')).toBeVisible()
+  await expect(page.getByTestId('meaning-only-note')).toBeVisible()
 
   await page.reload()
   await page.getByRole('button', { name: 'Delete kafka.md' }).click()
