@@ -141,7 +141,7 @@ codefarm-ai-frontend/src/features/documents/PassageSearch.tsx
 - **Chats don't use files yet.** With `pnpm dev:hybrid`, attaching a file to a chat or adding one to a project is refused until Milestone 7. Both still work with `pnpm dev`, on the mock.
 - **No scanned PDFs.** There is no text recognition, so they fail with "No text found".
 - **PDF headings aren't recognized.** PDF passages have a page number instead. Tables and columns can come out jumbled.
-- **Search always returns something**, even when nothing fits.
+- **Search always returns something**, even when nothing fits. Passages that share no word with the question are labelled, and a note says so when none do. [Explained: why "parrot" finds something](../explained/001-search-always-finds-something.md).
 - **Word search knows English grammar only.** Other languages match whole words.
 - **Files up to 25 MB**, and one is processed at a time.
 - **`pnpm e2e:real` can time out on a busy machine.** Each step has 5 seconds. Under load, a first sign-up and a reload each took longer once. Keep the laptop awake, and run it again before looking for a bug.

@@ -1520,7 +1520,7 @@ components:
         updatedAt: { type: string, format: date-time }
     DocumentPassage:
       type: object
-      required: [documentId, fileName, chunkIndex, page, heading, text, score, meaningRank, wordRank]
+      required: [documentId, fileName, chunkIndex, page, heading, text, score, similarity, meaningRank, wordRank]
       properties:
         documentId: { type: string, format: uuid }
         fileName: { type: string }
@@ -1529,6 +1529,7 @@ components:
         heading: { type: [string, 'null'], description: 'The headings above it, for example "Setup > Ports"' }
         text: { type: string }
         score: { type: number, minimum: 0, description: Combined from the two ranks. Only useful for comparing passages of one search }
+        similarity: { type: [number, 'null'], minimum: -1, maximum: 1, description: 'Cosine similarity to the question, from the search by meaning. Null if it wasn''t found that way. A search by meaning always returns its nearest passages, and an unrelated question can score as high as a good one, so this is no measure of relevance' }
         meaningRank: { type: [integer, 'null'], minimum: 1, description: Place in the search by meaning. Null if it wasn't found that way }
         wordRank: { type: [integer, 'null'], minimum: 1, description: Place in the search by words. Null if it wasn't found that way }
     DocumentSearchResult:

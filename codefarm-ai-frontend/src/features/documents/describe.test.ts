@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Document } from '@/api/types'
-import { checkFile, describeDocument, finishedSince, formatBytes, summarize, describeRanks, locatePassage } from './describe'
+import { checkFile, describeDocument, finishedSince, formatBytes, summarize, describeRanks, formatSimilarity, isMeaningOnly, locatePassage } from './describe'
 
 const doc = (patch: Partial<Document>): Document => ({
   id: 'd1',
@@ -52,4 +52,11 @@ it('says where a passage is, and why it was found', () => {
   expect(locatePassage({ page: null, heading: null })).toBe('')
   expect(describeRanks({ meaningRank: 1, wordRank: 3 })).toBe('Meaning #1 · Words #3')
   expect(describeRanks({ meaningRank: null, wordRank: 2 })).toBe('Words #2')
+})
+
+it('marks passages that share no word with the question', () => {
+  expect(isMeaningOnly({ meaningRank: 1, wordRank: null })).toBe(true)
+  expect(isMeaningOnly({ meaningRank: 1, wordRank: 4 })).toBe(false)
+  expect(isMeaningOnly({ meaningRank: null, wordRank: 2 })).toBe(false)
+  expect(formatSimilarity(0.5449)).toBe('Similarity 0.54')
 })

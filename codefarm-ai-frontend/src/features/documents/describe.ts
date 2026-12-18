@@ -55,6 +55,12 @@ export function finishedSince(before: Document[], after: Document[]): string[] {
 export const locatePassage = (p: Pick<DocumentPassage, 'page' | 'heading'>): string =>
   [p.page ? `Page ${p.page}` : null, p.heading].filter(Boolean).join(' · ')
 
+/** Found by meaning alone: near the question, but sharing none of its words. */
+export const isMeaningOnly = (p: Pick<DocumentPassage, 'meaningRank' | 'wordRank'>): boolean => p.meaningRank !== null && p.wordRank === null
+
+/** Two decimals: the model puts most texts between 0.4 and 0.7, so more would suggest a precision it hasn't. */
+export const formatSimilarity = (similarity: number): string => `Similarity ${similarity.toFixed(2)}`
+
 /** Why a passage was found, for example "Meaning #1 · Words #3". */
 export const describeRanks = (p: Pick<DocumentPassage, 'meaningRank' | 'wordRank'>): string =>
   [p.meaningRank ? `Meaning #${p.meaningRank}` : null, p.wordRank ? `Words #${p.wordRank}` : null].filter(Boolean).join(' · ')

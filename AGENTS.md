@@ -18,6 +18,7 @@ Read before changing code. The plan in `docs/architecture/` is the source of tru
 - **New endpoints with an id in the path** are checked for ownership by `ChatTest.anotherUserCannotReachAnything`. Add the new id there if it fails for a missing variable.
 - Run `pnpm api:test` when the backend changes, and `pnpm e2e:real` when a feature moves from the mock to Spring Boot.
 - Run `pnpm check` before finishing, and `pnpm e2e` when UI flows change.
+- **Surprising behaviour:** when the user asks why the app behaves in an unexpected way, measure it, then write it up in `docs/explained/` (next number, same structure as `001`) and add it to the index there.
 - **Finishing a milestone:** write `docs/milestones/<id>-<name>.md` as a Medium-style article like `F0-web-foundation.md`: title and subtitle, introduction, main sections as needed, colour-styled Mermaid diagrams, how to run and test, known limits, interview takeaways (concepts, likely questions with short answers, talking points), conclusion. Link it from the tracker row and add a log entry.
 
 ## Commands

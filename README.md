@@ -78,5 +78,6 @@ docs/
   architecture/        the plan
   api/                 openapi.yaml
   adr/                 architecture decision records
+  explained/           surprising behaviour, measured and explained
   MILESTONES.md        progress tracker
 ```

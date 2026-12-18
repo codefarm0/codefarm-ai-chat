@@ -65,13 +65,13 @@ public class PassageQuery {
                             ORDER BY rank DESC, h.id
                             LIMIT :candidates
                         ), ranked AS (
-                            SELECT coalesce(m.id, w.id) AS id, m.place AS meaning_rank, w.place AS word_rank,
+                            SELECT coalesce(m.id, w.id) AS id, 1 - m.distance AS similarity, m.place AS meaning_rank, w.place AS word_rank,
                                    coalesce(1.0 / (60 + m.place), 0) + coalesce(1.0 / (60 + w.place), 0) AS score
-                            FROM (SELECT id, row_number() OVER (ORDER BY distance, id) AS place FROM by_meaning) m
+                            FROM (SELECT id, distance, row_number() OVER (ORDER BY distance, id) AS place FROM by_meaning) m
                             FULL JOIN (SELECT id, row_number() OVER (ORDER BY rank DESC, id) AS place FROM by_words) w ON w.id = m.id
                         )
                         SELECT c.document_id, d.file_name, c.chunk_index, c.page, c.heading, c.content AS text,
-                               r.score, r.meaning_rank, r.word_rank
+                               r.score, r.similarity, r.meaning_rank, r.word_rank
                         FROM ranked r
                         JOIN document_chunks c ON c.id = r.id
                         JOIN documents d ON d.id = c.document_id

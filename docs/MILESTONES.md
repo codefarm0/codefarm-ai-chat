@@ -268,3 +268,4 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-17 | Milestone 6 done. Files are stored in SeaweedFS, split, embedded and searched by meaning and by words |
 | 2026-12-17 | Postgres ranks common words as high as rare ones. Weighting them took word search from 2 to 5 of 8 questions; the combined search stayed at 6 |
 | 2026-12-17 | Until Milestone 7, `pnpm dev:hybrid` refuses files for chats and projects. They still work on the mock |
+| 2026-12-18 | Searching a resume for "parrot" found something. Measured: an unrelated word scored as high as a real question, so no threshold can fix it. Passages found by meaning only are now labelled, with their similarity. Started [`explained/`](explained/README.md) for questions like this |

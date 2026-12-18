@@ -137,7 +137,12 @@ class DocumentsTest {
         assertThat(search("automobile").<List<String>>at("$.items[?(@.fileName=='meaning.txt')].wordRank")).containsExactly((String) null);
         assertThat(search("automobile").<List<String>>at("$.items[0,1].fileName")).containsExactlyInAnyOrder("both.txt", "meaning.txt");
         assertThat(search("ERR-4711 automobile").<String>at("$.items[0].fileName")).isEqualTo("both.txt");
+        Browser.Reply meaningOnly = search("automobile");
+        assertThat(meaningOnly.<List<Object>>at("$.items[?(@.fileName=='meaning.txt')].similarity")).singleElement()
+                .satisfies(s -> assertThat(((Number) s).doubleValue()).isBetween(0.0, 1.0));
         assertThat(search("?? the '|&!").<List<Object>>at("$.items[*].wordRank")).as("no words to look for").containsOnlyNulls();
+        ollamaIsDown();
+        assertThat(search("ERR-4711").<List<Object>>at("$.items[*].similarity")).as("found by words only").isNotEmpty().containsOnlyNulls();
     }
 
     @Test
