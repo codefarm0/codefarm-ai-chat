@@ -14,6 +14,11 @@ spring:
     hikari:
       # Fail fast when Postgres is down, instead of holding the request for 30 seconds.
       connection-timeout: 3000
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      # The form around the file needs a little more.
+      max-request-size: 26MB
   session:
     jdbc:
       # Flyway creates the tables.
@@ -23,6 +28,9 @@ server:
   # This machine only.
   address: 127.0.0.1
   port: ${API_PORT:8090}
+  tomcat:
+    # Reads a refused upload to its end. Otherwise the browser sees a broken connection, not the reason.
+    max-swallow-size: 200MB
 
 management:
   endpoints:
@@ -37,6 +45,11 @@ management:
 codefarm:
   ollama:
     base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+  storage:
+    endpoint: http://localhost:${S3_PORT:8333}
+    access-key: ${S3_ACCESS_KEY:codefarm}
+    secret-key: ${S3_SECRET_KEY:codefarm-local}
+    bucket: ${S3_BUCKET:documents}
 
 logging:
   pattern:

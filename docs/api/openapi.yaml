@@ -907,6 +907,37 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503':
+          description: The file storage can't be reached (`STORAGE_UNAVAILABLE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  /documents/search:
+    get:
+      tags: [documents]
+      operationId: searchDocuments
+      summary: The passages that fit a question best
+      description: |
+        Combines a search by meaning with a search by words, over the user's `ready` library
+        files. It shows how retrieval ranks passages, before any model sees them.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: A question, or words from the text
+          schema: { type: string, minLength: 2, maxLength: 500 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 30, default: 8 }
+      responses:
+        '200':
+          description: Passages, best first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentSearchResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
 
   /documents/{documentId}:
     parameters:
@@ -1057,6 +1088,7 @@ components:
         - FILE_TOO_LARGE
         - UNSUPPORTED_FILE_TYPE
         - ATTACHMENT_NOT_READY
+        - STORAGE_UNAVAILABLE
         - INTERNAL
     ProblemDetails:
       type: object
@@ -1486,6 +1518,27 @@ components:
         errorDetail: { type: [string, 'null'], description: Safe to show the user }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    DocumentPassage:
+      type: object
+      required: [documentId, fileName, chunkIndex, page, heading, text, score, meaningRank, wordRank]
+      properties:
+        documentId: { type: string, format: uuid }
+        fileName: { type: string }
+        chunkIndex: { type: integer, minimum: 0, description: Position of the passage in its file }
+        page: { type: [integer, 'null'], minimum: 1, description: Only for paged formats }
+        heading: { type: [string, 'null'], description: 'The headings above it, for example "Setup > Ports"' }
+        text: { type: string }
+        score: { type: number, minimum: 0, description: Combined from the two ranks. Only useful for comparing passages of one search }
+        meaningRank: { type: [integer, 'null'], minimum: 1, description: Place in the search by meaning. Null if it wasn't found that way }
+        wordRank: { type: [integer, 'null'], minimum: 1, description: Place in the search by words. Null if it wasn't found that way }
+    DocumentSearchResult:
+      type: object
+      required: [items, byMeaning]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DocumentPassage' }
+        byMeaning: { type: boolean, description: False if the embedding model can't be reached. Then only words were searched }
     UploadDocumentRequest:
       type: object
       required: [file]

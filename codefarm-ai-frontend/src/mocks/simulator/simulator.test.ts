@@ -883,6 +883,31 @@ describe('documents (F3)', () => {
   })
 })
 
+describe('passage search', () => {
+  type Result = { byMeaning: boolean; items: Array<{ fileName: string; meaningRank: number | null; wordRank: number | null }> }
+
+  it('matches the contract, and finds words only while Ollama is down', async () => {
+    const form = new FormData()
+    form.append('file', new File(['# Notes'], 'zebra.md'))
+    const doc = (await (await fetch(`${API}/documents`, { method: 'POST', body: form })).json()) as { id: string }
+    const names = async () => (await json<Result>('/documents/search?q=zebra')).body.items.map((i) => i.fileName)
+    expect(await names()).not.toContain('zebra.md')
+    setMockSettings({ delayScale: 0 })
+    expect((await json<{ status: string }>(`/documents/${doc.id}`)).body.status).toBe('ready')
+
+    const found = await json<Result>('/documents/search?q=zebra')
+    assertSchema('DocumentSearchResult', found.body)
+    expect(found.body.byMeaning).toBe(true)
+    expect(found.body.items[0]).toMatchObject({ fileName: 'zebra.md', meaningRank: 1, wordRank: 1 })
+
+    setMockSettings({ ollamaDown: true })
+    const down = await json<Result>('/documents/search?q=something')
+    assertSchema('DocumentSearchResult', down.body)
+    expect(down.body).toEqual({ byMeaning: false, items: [] })
+    expect((await json('/documents/search?q=a')).status).toBe(400)
+  })
+})
+
 describe('attachments and document scopes (F3)', () => {
   type Doc = { id: string; scope: string; projectId: string | null; conversationId: string | null; status: string }
   type Thread = { messages: Array<{ id: string; role: string; content: Array<{ type: string; documentId?: string; fileName?: string }> }> }

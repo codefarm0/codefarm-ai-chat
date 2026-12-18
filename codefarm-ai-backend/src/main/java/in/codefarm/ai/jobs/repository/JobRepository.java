@@ -4,6 +4,7 @@ import in.codefarm.ai.jobs.entity.JobEntity;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +38,18 @@ public class JobRepository {
                 .update();
     }
 
+    /** Jobs whose last attempt ended with a crash. Returns each of them once. */
+    public List<JobEntity> failAbandoned(Duration lease) {
+        return jdbc.sql("""
+                        UPDATE jobs SET status = 'FAILED', locked_at = NULL, last_error = 'The server stopped during the last attempt.'
+                        WHERE status = 'RUNNING' AND locked_at < now() - make_interval(secs => :lease) AND attempts >= max_attempts
+                        RETURNING *
+                        """)
+                .param("lease", lease.toSeconds())
+                .query(this::toEntity)
+                .list();
+    }
+
     /**
      * Takes the next job that is due. {@code SKIP LOCKED} lets several workers ask at once without
      * waiting for each other or getting the same job.
@@ -45,17 +58,11 @@ public class JobRepository {
      */
     @Transactional
     public Optional<JobEntity> claim(Duration lease) {
-        jdbc.sql("""
-                        UPDATE jobs SET status = 'FAILED', locked_at = NULL, last_error = 'The server stopped during the last attempt.'
-                        WHERE status = 'RUNNING' AND locked_at < now() - make_interval(secs => :lease) AND attempts >= max_attempts
-                        """)
-                .param("lease", lease.toSeconds())
-                .update();
         return jdbc.sql("""
                         UPDATE jobs SET status = 'RUNNING', locked_at = now(), attempts = attempts + 1
                         WHERE id = (SELECT id FROM jobs
                                     WHERE (status = 'QUEUED' AND run_after <= now())
-                                       OR (status = 'RUNNING' AND locked_at < now() - make_interval(secs => :lease))
+                                       OR (status = 'RUNNING' AND locked_at < now() - make_interval(secs => :lease) AND attempts < max_attempts)
                                     ORDER BY run_after
                                     LIMIT 1
                                     FOR UPDATE SKIP LOCKED)

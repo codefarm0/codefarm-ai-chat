@@ -54,7 +54,7 @@ import {
   withSiblings,
   type Db,
 } from './db'
-import { advance, detectType, MAX_FILE_BYTES, startProcessing, toDocument, type StoredDocument } from './documents'
+import { advance, detectType, MAX_FILE_BYTES, startProcessing, searchPassages, toDocument, type StoredDocument } from './documents'
 import { exportFileName, exportJson, exportMarkdown } from './export'
 import { optionsFor, promptVersionFor } from './manifest'
 import { addMemory, sameMemory, toMemory } from './memory'
@@ -977,6 +977,19 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         startProcessing(doc)
         db.documents.set(doc.id, doc)
         return HttpResponse.json(toDocument(doc), { status: 201 })
+      }),
+    ),
+    // Before `:documentId`, because the first match wins.
+    http.get(
+      `${BASE}/documents/search`,
+      authed(({ request }) => {
+        const params = new URL(request.url).searchParams
+        const q = (params.get('q') ?? '').trim()
+        const limit = Number(params.get('limit') ?? 8)
+        if (q.length < 2 || q.length > 500) return problem(400, 'VALIDATION_FAILED', 'Use between 2 and 500 characters.')
+        if (!(limit >= 1 && limit <= 30)) return problem(400, 'VALIDATION_FAILED', 'The limit must be between 1 and 30.')
+        const library = [...db.documents.values()].map(current).filter((d) => d.status === 'ready' && d.scope === 'library')
+        return HttpResponse.json(searchPassages(library, q, limit, !getMockSettings().ollamaDown))
       }),
     ),
     http.get(

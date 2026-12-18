@@ -224,7 +224,9 @@ in.codefarm.ai
 | `assistant` | `AssistantOrchestrator`, `GenerationRunner`, event buffer |
 | `context` | `ContextBuilder`, `TokenBudgetManager`, summaries |
 | `llm` | `LLMGateway`, `ModelCatalog`, `InferenceScheduler`, `ollama/` |
-| `projects`, `rag` | Projects; ingestion, chunking, embeddings, hybrid retrieval |
+| `documents` | Upload, ingestion, chunking, hybrid retrieval |
+| `storage` | `ObjectStorage`, `s3/` |
+| `projects` | Projects |
 | `memory`, `tools`, `assistants` | Memories; registry, policy, approvals, `mcp/`; built-in and custom assistants |
 | `health` | Status of the database and the model runtime |
 | `platform` | Jobs, storage, usage, audit, observability |
@@ -383,14 +385,17 @@ projects   id, user_id, name, instructions, created_at, updated_at
 
 documents  id, user_id, scope (chat | project | library), project_id?,
            conversation_id?, file_name, mime_type, size_bytes, storage_key,
-           checksum, status, stage, error_code, created_at, updated_at
+           status, stage, run_id, page_count, chunks_total, chunks_done,
+           error_code, error_detail, created_at, updated_at
+           UNIQUE (user_id, file_name)
 
 document_chunks  id, user_id, document_id, chunk_index, content, search_vector,
-                 page?, heading?, metadata (jsonb), created_at
+                 page?, heading?
 
-chunk_embeddings_768  chunk_id, embedding_model_id, embedding vector(768),
-                      created_at, PRIMARY KEY (chunk_id, embedding_model_id)
+chunk_embeddings_768  chunk_id (PK), model, embedding vector(768)
 ```
+
+Milestone 6 stores library files only. `scope`, `project_id` and `conversation_id` come with Milestone 7. `run_id` is new for every attempt, so work left over from an earlier one changes nothing.
 
 `scope` decides which chats may use a file (ADR 018). A `chat` file has no `conversation_id` until the message it was attached to is accepted. Files never sent are deleted after 24 hours.
 
@@ -559,7 +564,7 @@ Requirements: retries with backoff, a maximum attempt count, a dedupe key, recov
 ### Ingestion
 
 ```text
-Upload -> validate type, size, checksum -> store original -> status: processing
+Upload -> validate type, size, name -> store original -> status: processing
    -> ingest_document job -> extract text and structure -> chunk
    -> embed -> index -> status: ready (or failed, with a reason and Retry)
 ```
@@ -583,7 +588,7 @@ Question -> ownership and project filter
 
 - Every retrieval query filters by `user_id` first.
 - Use `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` so filtering does not return too few results.
-- Compare the `english` and `simple` text-search configurations, since stemming can damage identifiers.
+- Word search uses the `english` configuration, and rare words count more (ADR 005). Compare it with `simple` in the evaluation of Milestone 7, since stemming can damage identifiers.
 - Add a reranker only if evals show a benefit.
 - Validate citations after generation, and drop any marker that does not match a supplied source.
 
@@ -666,6 +671,7 @@ The browser talks only to the Spring Boot API. All endpoints are under `/api/v1`
 | POST, GET | `/documents` | Upload and list | 6 |
 | GET, DELETE | `/documents/{id}` | Status, delete | 6 |
 | POST | `/documents/{id}/reprocess` | Retry or reindex | 6 |
+| GET | `/documents/search` | Passages for a question, with the reason each was found | 6 |
 | GET | `/tools` | Tools available to this user | 8 |
 | POST | `/tool-executions/{id}/approve` | Approve a tool call | 8 |
 | POST | `/tool-executions/{id}/reject` | Reject a tool call | 8 |
@@ -1360,7 +1366,6 @@ Do not ask an agent to generate the whole platform in one pass. Keep `AGENTS.md`
 
 ### Open items
 
-- SeaweedFS details are confirmed in Milestone 6. The storage interface keeps the choice replaceable.
 - An earlier shared ChatGPT conversation (https://chatgpt.com/share/6af360f0-b630-83e8-ae15-379bb9c4fc66) was never merged into this plan, because its contents were not accessible. Any unique decisions in it are not reflected here.
 
 ---

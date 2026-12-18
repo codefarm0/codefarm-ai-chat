@@ -95,8 +95,11 @@ test.describe('documents', () => {
     await expect(row(page, 'spring-ai-reference.pdf')).toContainText('214 pages · 388 chunks')
     await expect(row(page, 'scanned-slides.pdf')).toContainText('No text found. It may be a scanned image.')
     const processing = row(page, 'mcp-specification.pdf')
-    await expect(processing).toContainText(/Embedding chunks · \d+ of 226/)
-    await expect(processing.getByRole('progressbar')).toHaveAttribute('aria-valuenow', /^[6-9]\d$/)
+    // Together, because the file may be ready before a second check starts.
+    await Promise.all([
+      expect(processing).toContainText(/Embedding chunks · \d+ of 226/),
+      expect(processing.getByRole('progressbar')).toHaveAttribute('aria-valuenow', /^[6-9]\d$/),
+    ])
     await expect(processing).toHaveAttribute('data-status', 'ready', { timeout: 15_000 })
     await expect(page.getByTestId('files-announcer')).toContainText('mcp-specification.pdf is ready.')
   })
@@ -155,6 +158,24 @@ test.describe('documents', () => {
     const bar = row(page, 'long.md').getByRole('progressbar')
     if (await bar.count()) expect(Number(await bar.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(before)
     await expect(row(page, 'long.md')).toHaveAttribute('data-status', 'ready', { timeout: 20_000 })
+  })
+})
+
+test.describe('passage search', () => {
+  test('shows where a passage is and why it was found', async ({ page }) => {
+    await mockSettings(page, {})
+    await page.goto('/documents')
+    await page.getByTestId('file-input').setInputFiles(textFile('zebra.md'))
+    await expect(row(page, 'zebra.md')).toHaveAttribute('data-status', 'ready', { timeout: 15_000 })
+    await page.getByRole('searchbox', { name: 'Search your files' }).fill('zebra')
+    await page.getByRole('searchbox', { name: 'Search your files' }).press('Enter')
+    const passage = page.getByTestId('passage').filter({ hasText: 'zebra.md' })
+    await expect(passage.getByTestId('passage-ranks')).toHaveText('Meaning #1 · Words #1')
+
+    await useToolbar(page, (panel) => panel.getByRole('checkbox', { name: 'Ollama not running' }).check())
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect(page.getByRole('note')).toContainText('only exact words were searched')
+    await expect(passage.getByTestId('passage-ranks')).toHaveText('Words #1')
   })
 })
 

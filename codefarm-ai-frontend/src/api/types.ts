@@ -43,6 +43,8 @@ export type AccountExport = S['AccountExport']
 export type DeleteAccountRequest = S['DeleteAccountRequest']
 
 export type Document = S['Document']
+export type DocumentPassage = S['DocumentPassage']
+export type DocumentSearchResult = S['DocumentSearchResult']
 export type DocumentStage = S['DocumentStage']
 export type DocumentErrorCode = S['DocumentErrorCode']
 

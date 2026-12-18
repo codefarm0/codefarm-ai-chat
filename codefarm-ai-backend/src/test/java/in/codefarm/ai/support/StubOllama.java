@@ -33,6 +33,7 @@ public class StubOllama implements AutoCloseable {
     /** Gets an entry for each answer whose client left before the end. */
     public final BlockingQueue<String> abandoned = new LinkedBlockingQueue<>();
     private volatile Script script;
+    public volatile boolean embeddingModelMissing;
 
     public StubOllama(Script script) {
         this.script = script;
@@ -46,6 +47,7 @@ public class StubOllama implements AutoCloseable {
         server.createContext("/api/tags", exchange -> send(exchange, 200, """
                 {"models":[{"name":"qwen2.5:7b"},{"name":"deepseek-r1:latest"},{"name":"mistral:latest"}]}"""));
         server.createContext("/api/chat", this::chat);
+        server.createContext("/api/embed", this::embed);
         server.start();
     }
 
@@ -67,6 +69,17 @@ public class StubOllama implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private void embed(HttpExchange exchange) throws IOException {
+        JsonNode request = JSON.readTree(exchange.getRequestBody());
+        requests.add(request);
+        if (embeddingModelMissing) {
+            send(exchange, 404, "{\"error\":\"model not found\"}");
+            return;
+        }
+        List<String> texts = request.get("input").valueStream().map(JsonNode::asString).toList();
+        send(exchange, 200, JSON.writeValueAsString(Map.of("embeddings", FakeEmbeddings.of(texts))));
     }
 
     private static void send(HttpExchange exchange, int status, String json) throws IOException {

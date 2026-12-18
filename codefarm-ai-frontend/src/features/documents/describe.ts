@@ -1,4 +1,4 @@
-import type { Document, DocumentStage } from '@/api/types'
+import type { Document, DocumentPassage, DocumentStage } from '@/api/types'
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
 export const ACCEPT = '.pdf,.md,.markdown,.txt'
@@ -50,3 +50,11 @@ export function finishedSince(before: Document[], after: Document[]): string[] {
     .filter((d) => was.get(d.id) === 'processing' && d.status !== 'processing')
     .map((d) => (d.status === 'ready' ? `${d.fileName} is ready.` : `${d.fileName} failed. ${d.errorDetail ?? ''}`.trim()))
 }
+
+/** Where in its file a passage is. Empty if the format has neither pages nor headings. */
+export const locatePassage = (p: Pick<DocumentPassage, 'page' | 'heading'>): string =>
+  [p.page ? `Page ${p.page}` : null, p.heading].filter(Boolean).join(' · ')
+
+/** Why a passage was found, for example "Meaning #1 · Words #3". */
+export const describeRanks = (p: Pick<DocumentPassage, 'meaningRank' | 'wordRank'>): string =>
+  [p.meaningRank ? `Meaning #${p.meaningRank}` : null, p.wordRank ? `Words #${p.wordRank}` : null].filter(Boolean).join(' · ')

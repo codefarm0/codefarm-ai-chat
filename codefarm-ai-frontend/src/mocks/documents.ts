@@ -4,7 +4,8 @@
  * Progress is a function of elapsed time, worked out whenever a document is read. There are
  * no timers, so it survives a page refresh the way the server's background job would.
  */
-import type { Document, DocumentErrorCode, DocumentStage } from '@/api/types'
+import type { Document, DocumentErrorCode, DocumentPassage, DocumentSearchResult, DocumentStage } from '@/api/types'
+import { ATTACHMENT_SNIPPET, DOCUMENT_CITATIONS } from './fixtures'
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
 
@@ -107,4 +108,28 @@ export function detectType(fileName: string, head: Uint8Array): string | null {
   if (mime === 'application/pdf') return isPdf ? mime : null
   // A renamed binary: text files never contain NUL bytes.
   return isPdf || head.includes(0) ? null : mime
+}
+
+/**
+ * The mock doesn't read files, so each has one fixed passage. "Meaning" finds all of them, as a
+ * real vector search does, and "words" those that share a word with the question.
+ */
+export function searchPassages(library: Document[], q: string, limit: number, byMeaning: boolean): DocumentSearchResult {
+  const words = q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2)
+  const passages = library.map((d) => {
+    const known = DOCUMENT_CITATIONS.find((c) => c.sourceId === d.id)
+    const page = /^p\. (\d+)$/.exec(known?.locator ?? '')?.[1]
+    const text = known?.snippet ?? ATTACHMENT_SNIPPET
+    const inText = `${d.fileName} ${text}`.toLowerCase()
+    return { d, text, page: page ? Number(page) : null, heading: known && !page ? known.locator : null, hits: words.filter((w) => inText.includes(w)).length }
+  })
+  const ranked = passages.toSorted((a, b) => b.hits - a.hits)
+  const items = ranked.flatMap((p, i): DocumentPassage[] => {
+    const wordRank = p.hits > 0 ? i + 1 : null
+    const meaningRank = byMeaning ? i + 1 : null
+    if (wordRank === null && meaningRank === null) return []
+    const score = [meaningRank, wordRank].reduce<number>((sum, rank) => sum + (rank ? 1 / (60 + rank) : 0), 0)
+    return [{ documentId: p.d.id, fileName: p.d.fileName, chunkIndex: 0, page: p.page, heading: p.heading, text: p.text, score, meaningRank, wordRank }]
+  })
+  return { items: items.slice(0, limit), byMeaning }
 }

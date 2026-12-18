@@ -16,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -36,6 +37,13 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail handleUnexpected(Exception e) {
         log.error("Unhandled exception", e);
         return problem(ErrorCode.INTERNAL, ErrorCode.INTERNAL.status(), null);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMaxUploadSizeExceededException(
+            MaxUploadSizeExceededException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        return new ResponseEntity<>(problem(ErrorCode.FILE_TOO_LARGE, ErrorCode.FILE_TOO_LARGE.status(), "Files can be up to 25 MB."),
+                headers, ErrorCode.FILE_TOO_LARGE.status());
     }
 
     @Override

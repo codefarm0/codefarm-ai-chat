@@ -34,6 +34,7 @@ class JobWorkerTest {
     @Autowired TransactionOperations transaction;
 
     private final List<String> runs = new ArrayList<>();
+    private final List<String> givenUp = new ArrayList<>();
     private final SimpleMeterRegistry metrics = new SimpleMeterRegistry();
     private JobWorker worker;
 
@@ -53,6 +54,11 @@ class JobWorkerTest {
             @Override
             public void run(Map<String, String> payload) {
                 work.accept(payload);
+            }
+
+            @Override
+            public void giveUp(Map<String, String> payload) {
+                givenUp.add(payload.get("n"));
             }
         }), metrics);
     }
@@ -143,6 +149,8 @@ class JobWorkerTest {
         jdbc.sql("UPDATE jobs SET status = 'RUNNING', attempts = 5, locked_at = now() - interval '6 minutes'").update();
         assertThat(worker.runNext()).isFalse();
         assertThat(onlyJob()).containsEntry("status", "FAILED");
+        worker.runNext();
+        assertThat(givenUp).as("told once").containsExactly("1");
     }
 
     @Test

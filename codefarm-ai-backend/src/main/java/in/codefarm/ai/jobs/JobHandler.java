@@ -9,4 +9,7 @@ public interface JobHandler {
 
     /** An exception means that the job is tried again later. */
     void run(Map<String, String> payload);
+
+    /** Called once the last attempt has failed, for handlers that have told somebody to wait. */
+    default void giveUp(Map<String, String> payload) {}
 }
