@@ -1,6 +1,7 @@
 package in.codefarm.ai.context.service;
 
 import in.codefarm.ai.llm.LLMMessage;
+import in.codefarm.ai.llm.TokenEstimate;
 
 /**
  * Estimates tokens, because Java has no tokenizer that fits every local model. Each kind of character
@@ -39,28 +40,7 @@ record TokenCounter(double ratio) {
     }
 
     static double units(String text) {
-        double units = 0;
-        boolean space = false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            boolean wasSpace = space;
-            space = c == ' ' || c == '\n' || c == '\t' || c == '\r';
-            if (space) {
-                // One space belongs to the next word. A line break or an indentation is a token of its own.
-                units += wasSpace ? 0.1 : c == ' ' ? 0 : 0.5;
-            } else if (c >= 'a' && c <= 'z') {
-                units += 0.22;
-            } else if (c >= 'A' && c <= 'Z') {
-                units += 0.6;
-            } else if (c >= '0' && c <= '9') {
-                units += 1;
-            } else if (c < 128) {
-                units += 0.6;
-            } else {
-                units += 1.1;
-            }
-        }
-        return units;
+        return TokenEstimate.units(text);
     }
 
     /** Cuts the middle out of a text that is too long, because the beginning and the end say most. */

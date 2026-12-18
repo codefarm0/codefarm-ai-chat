@@ -22,6 +22,7 @@ export const queryKeys = {
   assistants: ['assistants'] as const,
   usage: (days: number) => ['usage', days] as const,
   document: (id: string) => ['document', id] as const,
+  passages: (q: string) => ['passages', q] as const,
 }
 
 export const useHealth = () =>
@@ -129,6 +130,16 @@ export const documentQuery = (id: string) =>
   })
 
 export const useDocument = (id: string, enabled: boolean) => useQuery({ ...documentQuery(id), enabled })
+
+/** Never cached: the files may have changed since the last search. */
+export const usePassageSearch = (q: string) =>
+  useQuery({
+    queryKey: queryKeys.passages(q),
+    queryFn: () => unwrap(api.GET('/documents/search', { params: { query: { q } } })),
+    enabled: q.length >= SEARCH_MIN_CHARS,
+    placeholderData: keepPreviousData,
+    gcTime: 0,
+  })
 
 /** Search starts at 2 characters, as the contract requires. Keeps old results while typing. */
 export const SEARCH_MIN_CHARS = 2

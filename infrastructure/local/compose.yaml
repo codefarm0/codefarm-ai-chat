@@ -19,6 +19,23 @@ services:
       timeout: 3s
       retries: 10
 
+  # Keeps uploaded files, behind the S3 API.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.58
+    command: ["mini", "-dir=/data"]
+    ports: ["127.0.0.1:${S3_PORT:-8333}:8333"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-codefarm}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-codefarm-local}
+      S3_BUCKET: ${S3_BUCKET:-documents}
+    volumes:
+      - seaweedfs-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   # Not started by default. `pnpm infra:check-ollama` shows that a container can reach the
   # Ollama that runs natively on this machine.
   ollama-check:
@@ -28,4 +45,5 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
 
 volumes:
+  seaweedfs-data:
   postgres-data:

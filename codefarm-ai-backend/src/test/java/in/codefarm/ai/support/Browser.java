@@ -12,8 +12,10 @@ import java.util.UUID;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 
 /** Behaves like one browser: keeps cookies, and returns the CSRF cookie as a header on writes. */
 public class Browser {
@@ -63,21 +65,29 @@ public class Browser {
         return send(HttpMethod.DELETE, path, null, Map.of());
     }
 
+    /** Sends one file, as a form does. */
+    public Reply upload(String path, String fileName, byte[] content) {
+        return send(mvc.post().uri(PREFIX + path).multipart().file(new MockMultipartFile("file", fileName, null, content)),
+                HttpMethod.POST, null, Map.of());
+    }
+
     public Reply send(HttpMethod method, String path, String json, Map<String, String> headers) {
-        var request = mvc.method(method).uri(PREFIX + path);
+        return send(mvc.method(method).uri(PREFIX + path), method, json, headers);
+    }
+
+    private <B extends AbstractMockHttpServletRequestBuilder<B>> Reply send(
+            B request, HttpMethod method, String json, Map<String, String> headers) {
         if (!cookies.isEmpty()) {
-            request = request.cookie(cookies.values().toArray(Cookie[]::new));
+            request.cookie(cookies.values().toArray(Cookie[]::new));
         }
         if (method != HttpMethod.GET && cookies.containsKey("XSRF-TOKEN")) {
-            request = request.header("X-XSRF-TOKEN", cookies.get("XSRF-TOKEN").getValue());
+            request.header("X-XSRF-TOKEN", cookies.get("XSRF-TOKEN").getValue());
         }
         if (json != null) {
-            request = request.contentType(MediaType.APPLICATION_JSON).content(json);
+            request.contentType(MediaType.APPLICATION_JSON).content(json);
         }
-        for (var header : headers.entrySet()) {
-            request = request.header(header.getKey(), header.getValue());
-        }
-        MvcTestResult result = request.exchange();
+        headers.forEach(request::header);
+        MvcTestResult result = mvc.perform(request);
         assertThat(result.getUnresolvedException()).isNull();
         for (Cookie cookie : result.getResponse().getCookies()) {
             if (cookie.getMaxAge() == 0) {

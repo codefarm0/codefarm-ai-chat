@@ -586,6 +586,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The passages that fit a question best
+         * @description Combines a search by meaning with a search by words, over the user's `ready` library
+         *     files. It shows how retrieval ranks passages, before any model sees them.
+         */
+        get: operations["searchDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{documentId}": {
         parameters: {
             query?: never;
@@ -669,7 +690,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ErrorCode: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "GENERATION_ACTIVE" | "GENERATION_ENDED" | "CONTEXT_TOO_LARGE" | "MODEL_UNAVAILABLE" | "MODEL_BUSY" | "MODEL_NOT_FOUND" | "INTERRUPTED" | "TOOL_LIMIT_REACHED" | "FILE_TOO_LARGE" | "UNSUPPORTED_FILE_TYPE" | "ATTACHMENT_NOT_READY" | "INTERNAL";
+        ErrorCode: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "GENERATION_ACTIVE" | "GENERATION_ENDED" | "CONTEXT_TOO_LARGE" | "MODEL_UNAVAILABLE" | "MODEL_BUSY" | "MODEL_NOT_FOUND" | "INTERRUPTED" | "TOOL_LIMIT_REACHED" | "FILE_TOO_LARGE" | "UNSUPPORTED_FILE_TYPE" | "ATTACHMENT_NOT_READY" | "STORAGE_UNAVAILABLE" | "INTERNAL";
         ProblemDetails: {
             /** @description URI identifying the problem type */
             type: string;
@@ -1022,6 +1043,29 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        DocumentPassage: {
+            /** Format: uuid */
+            documentId: string;
+            fileName: string;
+            /** @description Position of the passage in its file */
+            chunkIndex: number;
+            /** @description Only for paged formats */
+            page: number | null;
+            /** @description The headings above it, for example "Setup > Ports" */
+            heading: string | null;
+            text: string;
+            /** @description Combined from the two ranks. Only useful for comparing passages of one search */
+            score: number;
+            /** @description Place in the search by meaning. Null if it wasn't found that way */
+            meaningRank: number | null;
+            /** @description Place in the search by words. Null if it wasn't found that way */
+            wordRank: number | null;
+        };
+        DocumentSearchResult: {
+            items: components["schemas"]["DocumentPassage"][];
+            /** @description False if the embedding model can't be reached. Then only words were searched */
+            byMeaning: boolean;
         };
         UploadDocumentRequest: {
             /** Format: binary */
@@ -2740,6 +2784,41 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description The file storage can't be reached (`STORAGE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    searchDocuments: {
+        parameters: {
+            query: {
+                /** @description A question, or words from the text */
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passages, best first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSearchResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
         };
     };
     getDocument: {

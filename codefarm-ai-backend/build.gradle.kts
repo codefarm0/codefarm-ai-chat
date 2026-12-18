@@ -21,6 +21,7 @@ dependencyManagement {
     imports {
         mavenBom("org.springframework.modulith:spring-modulith-bom:2.1.3")
         mavenBom("org.springframework.ai:spring-ai-bom:2.0.3")
+        mavenBom("software.amazon.awssdk:bom:2.61.1")
     }
 }
 
@@ -38,6 +39,14 @@ dependencies {
     // Only the client, without Spring AI's auto-configuration: llm.ollama builds it from the model catalog.
     implementation("org.springframework.ai:spring-ai-ollama")
     implementation("io.projectreactor.netty:reactor-netty-http")
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
+    // One small synchronous HTTP client is enough for a storage on this machine.
+    implementation("software.amazon.awssdk:s3") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+        exclude(group = "software.amazon.awssdk", module = "apache5-client")
+    }
+    implementation("software.amazon.awssdk:url-connection-client")
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 

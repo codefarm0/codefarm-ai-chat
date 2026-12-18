@@ -32,17 +32,34 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | 3 Everyday chat experience | Sidebar actions, search, job queue, titles | [Doc](milestones/M3-everyday-chat.md). 109 backend + 174 web + 140 mock e2e + 30 real e2e tests. ADRs 010, 022 |
 | ✅ | 4 Branching and model controls | Edit/regenerate siblings, model picker, settings, feedback | [Doc](milestones/M4-branching-and-model-controls.md). 129 backend + 174 web + 140 mock e2e + 42 real e2e tests. ADR 023 |
 | ✅ | 5 Context engine | Budgets, summaries, context manifest | [Doc](milestones/M5-context-engine.md). 150 backend + 174 web + 140 mock e2e + 46 real e2e tests. ADR 024 |
-| ⬜ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | Next |
-| ⬜ | 7 Grounded answers and projects | Citations, projects, retrieval evals | |
+| ✅ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | [Doc](milestones/M6-documents-pipeline.md). 180 backend + 176 web + 142 mock e2e + 52 real e2e tests. ADRs 005, 012 |
+| ⬜ | 7 Grounded answers and projects | Citations, projects, retrieval evals | Next |
 | ⬜ | 8 Controlled tools | Registry, tool loop, approvals | |
 | ⬜ | 9 Web search and MCP | SearXNG, page reader, MCP client | |
 | ⬜ | 10 Memory | Explicit and suggested memories, under user control | |
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 6 Documents pipeline
+## Current milestone: 7 Grounded answers and projects
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>6 Documents pipeline checklist (done)</summary>
+
+- [x] Contract first: `GET /documents/search` and `STORAGE_UNAVAILABLE`
+- [x] SeaweedFS in Compose behind `ObjectStorage`, tested against the real container
+- [x] Upload checks size, content type and name; refused uploads store nothing
+- [x] Text, Markdown and PDF, with headings and pages; damaged, protected and scanned files say why
+- [x] Progress saved per batch; goes on after a crash; long files take turns with other jobs
+- [x] Search by meaning and by words in one query; by words only while Ollama is down
+- [x] Another user's passages never returned, shown by removing each filter on purpose
+- [x] Deleting removes file, chunks and embeddings, also after the storage was down
+- [x] Search screen on the Documents page; `documents` real in `pnpm dev:hybrid`
+- [x] Short check with the real embedding model: 6 of 8 questions
+- [x] ADRs 005 and 012; milestone doc `milestones/M6-documents-pipeline.md`
+
+</details>
 
 <details>
 <summary>5 Context engine checklist (done)</summary>
@@ -248,3 +265,6 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-16 | `pnpm e2e` now starts its own server on port 5175. It used to share 5173, so a running `pnpm dev:hybrid` sent the mock tests to the real backend |
 | 2026-12-17 | Milestone 5 done. Long chats go on with a summary. The evaluation with a real model found what the fake one couldn't: a 2-minute limit that ended healthy answers, and summaries that retold documents but dropped a deadline |
 | 2026-12-17 | Checks with real models use a 6K window, because filling 16K takes this machine more than ten minutes |
+| 2026-12-17 | Milestone 6 done. Files are stored in SeaweedFS, split, embedded and searched by meaning and by words |
+| 2026-12-17 | Postgres ranks common words as high as rare ones. Weighting them took word search from 2 to 5 of 8 questions; the combined search stayed at 6 |
+| 2026-12-17 | Until Milestone 7, `pnpm dev:hybrid` refuses files for chats and projects. They still work on the mock |

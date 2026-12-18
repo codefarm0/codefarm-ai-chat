@@ -29,7 +29,7 @@ Read before changing code. The plan in `docs/architecture/` is the source of tru
 | `pnpm e2e` | Playwright end-to-end tests |
 | `pnpm e2e:real` | Playwright against Spring Boot with its own empty Postgres (needs Docker) |
 | `pnpm gen:api` | Regenerate types from `openapi.yaml` |
-| `pnpm infra:up` / `infra:down` | Start or stop Postgres (needs `.env`) |
+| `pnpm infra:up` / `infra:down` | Start or stop Postgres and SeaweedFS (needs `.env`) |
 | `pnpm api:dev` | Spring Boot on :8090 |
 | `pnpm api:test` | Backend tests (needs Docker) |
 | `pnpm dev:hybrid` | Web app with finished features served by Spring Boot |

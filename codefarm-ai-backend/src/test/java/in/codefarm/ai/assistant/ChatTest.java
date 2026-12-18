@@ -819,7 +819,8 @@ class ChatTest {
     void anotherUserCannotReachAnything() {
         String generation = ask("My secret");
         Browser other = Browser.signedIn(mvc);
-        Map<String, String> ids = Map.of("{conversationId}", chat, "{generationId}", generation,
+        String document = browser.upload("/documents", "secret.txt", "secret".getBytes()).expect(201, "Document").at("$.id");
+        Map<String, String> ids = Map.of("{conversationId}", chat, "{generationId}", generation, "{documentId}", document,
                 "{messageId}", thread().at("$.activeLeafMessageId"));
         // Valid for every endpoint, so that none of them stops at the body.
         String anyBody = "{\"clientMessageId\":\"%s\",\"text\":\"Hi\",\"title\":\"Hi\",\"rating\":\"up\",\"messageId\":\"%s\"}"

@@ -9,7 +9,7 @@ A local, ChatGPT-style assistant built for learning: React frontend, Spring Boot
 
 ## Status
 
-Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, settings, conversations with branches, search and export, and streamed answers from Ollama, with summaries once a chat outgrows the model; see the [tracker](docs/MILESTONES.md).
+Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, settings, conversations with branches, search and export, and streamed answers from Ollama, with summaries once a chat outgrows the model. Uploaded files are read and can be searched; see the [tracker](docs/MILESTONES.md).
 
 ## Prerequisites
 
@@ -30,12 +30,13 @@ pnpm dev            # http://localhost:5173, everything mocked
 ```bash
 cp .env.example .env     # once; change the password if you like
 ollama serve             # unless the Ollama app is already running
-pnpm infra:up            # Postgres with pgvector, on port 5433
+ollama pull nomic-embed-text   # once; reads your files for the search
+pnpm infra:up            # Postgres on port 5433, SeaweedFS (file storage) on 8333
 pnpm api:dev             # Spring Boot on http://localhost:8090, leave it running
 pnpm dev:hybrid          # in a second terminal: finished features real, the rest mocked
 ```
 
-Create an account in the app, and your chats are saved in Postgres. Answers come from your local Ollama models. Check the server with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops Postgres and keeps its data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
+Create an account in the app, and your chats are saved in Postgres and your files in SeaweedFS. Answers come from your local Ollama models. Check the server with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops both and keeps their data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
 
 Open the mock toolbar (the flask button, bottom right on desktop, top right on phones) to choose what the next answer does: reasoning, tools, approval, dropped connection, server restart, Ollama down, and more.
 
@@ -48,7 +49,7 @@ pnpm check          # regenerate API types, typecheck, unit + contract tests
 pnpm e2e            # Playwright, desktop and phone sizes (first run: pnpm --filter codefarm-ai-frontend exec playwright install chromium)
 pnpm e2e:real       # the same browser, against Spring Boot with its own empty Postgres (needs Docker)
 pnpm build          # production build
-pnpm api:test       # backend tests; needs Docker, starts its own Postgres
+pnpm api:test       # backend tests; needs Docker, starts its own Postgres and SeaweedFS
 pnpm benchmark      # compares the installed chat models, takes 10 minutes or more
 pnpm eval:context   # does a long chat still know its beginning? real model, needs Docker, about 2 minutes
 ```

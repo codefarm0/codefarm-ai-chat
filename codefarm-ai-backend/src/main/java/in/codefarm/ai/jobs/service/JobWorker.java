@@ -22,7 +22,6 @@ public class JobWorker {
     /** Longer than any job takes. Only a crash leaves a job locked for this long. */
     static final Duration LEASE = Duration.ofMinutes(5);
 
-    private static final Duration POSTPONED = Duration.ofSeconds(2);
     private static final int MAX_ERROR_LENGTH = 500;
     private static final Logger log = LoggerFactory.getLogger(JobWorker.class);
 
@@ -38,6 +37,7 @@ public class JobWorker {
 
     /** Returns false if no job is due. */
     public boolean runNext() {
+        jobs.failAbandoned(LEASE).forEach(this::giveUp);
         Optional<JobEntity> due = jobs.claim(LEASE);
         due.ifPresent(this::run);
         return due.isPresent();
@@ -61,18 +61,31 @@ public class JobWorker {
             jobs.delete(job);
             return "done";
         } catch (JobPostponedException e) {
-            jobs.postpone(job, POSTPONED);
+            jobs.postpone(job, e.delay());
             return "postponed";
         } catch (Exception e) {
             String error = shorten(e.toString());
             if (job.isLastAttempt()) {
                 log.error("Job {} {} failed for good", job.type(), job.id(), e);
                 jobs.fail(job, error);
+                giveUp(job);
                 return "failed";
             }
             log.warn("Job {} {} failed and will be tried again: {}", job.type(), job.id(), error);
             jobs.retry(job, backoff(job.attempts()), error);
             return "retried";
+        }
+    }
+
+    private void giveUp(JobEntity job) {
+        JobHandler handler = handlers.get(job.type());
+        if (handler == null) {
+            return;
+        }
+        try {
+            handler.giveUp(job.payload());
+        } catch (Exception e) {
+            log.error("Job {} {} could not be given up", job.type(), job.id(), e);
         }
     }
 

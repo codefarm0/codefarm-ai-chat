@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Document } from '@/api/types'
-import { checkFile, describeDocument, finishedSince, formatBytes, summarize } from './describe'
+import { checkFile, describeDocument, finishedSince, formatBytes, summarize, describeRanks, locatePassage } from './describe'
 
 const doc = (patch: Partial<Document>): Document => ({
   id: 'd1',
@@ -44,4 +44,12 @@ it('announces only files that just finished', () => {
   const before = [doc({ id: '1', status: 'processing' }), doc({ id: '2', status: 'processing' }), doc({ id: '3' })]
   const after = [doc({ id: '1' }), doc({ id: '2', status: 'failed', errorDetail: 'No text found.' }), doc({ id: '3' }), doc({ id: '4' })]
   expect(finishedSince(before, after)).toEqual(['a.pdf is ready.', 'a.pdf failed. No text found.'])
+})
+
+it('says where a passage is, and why it was found', () => {
+  expect(locatePassage({ page: 3, heading: null })).toBe('Page 3')
+  expect(locatePassage({ page: null, heading: 'Setup > Ports' })).toBe('Setup > Ports')
+  expect(locatePassage({ page: null, heading: null })).toBe('')
+  expect(describeRanks({ meaningRank: 1, wordRank: 3 })).toBe('Meaning #1 · Words #3')
+  expect(describeRanks({ meaningRank: null, wordRank: 2 })).toBe('Words #2')
 })
