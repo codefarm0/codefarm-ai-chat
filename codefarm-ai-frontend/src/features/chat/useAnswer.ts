@@ -36,7 +36,10 @@ export function useAnswer(message: Message): AnswerView {
   const ended = !isActive(status)
   const generation = useGeneration(message.generationId, !live && ended).data
 
-  const content = live && live.answer.content.length > 0 ? live.answer.content : message.content
+  // Once the stored copy has ended too, it wins: the server removes citation markers that match
+  // no source when it saves the answer, so the streamed text can still contain them.
+  const storedEnded = message.status !== 'pending' && message.status !== 'streaming'
+  const content = live && live.answer.content.length > 0 && !(ended && storedEnded) ? live.answer.content : message.content
   const text = content.map((p) => (p.type === 'text' ? p.text : '')).join('')
 
   const restError =

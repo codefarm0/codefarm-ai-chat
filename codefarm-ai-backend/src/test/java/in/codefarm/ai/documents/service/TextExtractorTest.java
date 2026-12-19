@@ -49,6 +49,30 @@ class TextExtractorTest {
     }
 
     @Test
+    void mdxAndFrontMatterBecomeText() {
+        List<Block> blocks = markdown("""
+                ---
+                title: "Static membership"
+                order: 3
+                ---
+                import Callout from '../components/Callout'
+
+                <Callout type="tip">
+                Set group.instance.id.
+                </Callout>
+
+                ```jsx
+                <Callout type="tip" />
+                ```
+                """);
+        assertThat(blocks).extracting(Block::heading).containsOnly("Static membership");
+        String all = String.join("\n", blocks.stream().map(Block::text).toList());
+        assertThat(all).contains("Set group.instance.id.", "```jsx\n<Callout type=\"tip\" />\n```")
+                .doesNotContain("import Callout", "order: 3", "<Callout type=\"tip\">\n");
+        assertThat(FileType.of("lesson.mdx", "# Hi".getBytes(StandardCharsets.UTF_8))).contains(FileType.MARKDOWN);
+    }
+
+    @Test
     void pagesOfAPdfAreKept() {
         ExtractedText text = TextExtractor.extract(FileType.PDF, Pdfs.withPages("First page", "", "Third page"));
         assertThat(text.pageCount()).isEqualTo(3);

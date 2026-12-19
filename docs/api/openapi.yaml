@@ -871,8 +871,8 @@ paths:
       operationId: uploadDocument
       summary: Upload one file and queue it for processing
       description: |
-        PDF, Markdown or plain text, up to 25 MB. The type is checked from the content as well
-        as the extension. Returns as soon as the original is stored, with status `processing`.
+        PDF, Markdown (also MDX) or plain text, up to 25 MB. The type is checked from the content
+        as well as the extension. Returns as soon as the original is stored, with status `processing`.
 
         To attach a file to a message, upload it with `forChat: true`, wait until it is `ready`,
         then send its id in `attachmentIds`. A file that is never sent is deleted after 24 hours.
@@ -1547,6 +1547,14 @@ components:
         file: { type: string, format: binary }
         projectId: { type: string, format: uuid, description: Add to this project }
         forChat: { type: boolean, default: false, description: Upload as an attachment for a chat message }
+        path:
+          type: string
+          maxLength: 255
+          pattern: '^[^/\\](?!.*(^|/)\.\.(/|$)).*[^/]$'
+          description: |
+            For a folder import: where the file is inside the folder, for example
+            `kafka/consumers.md`. Becomes the file's name, so that files with the same name in
+            different subfolders don't collide. Ignored with `forChat`.
 
     # ---------- Messages ----------
     MessageRole:

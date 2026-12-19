@@ -9,13 +9,16 @@ import in.codefarm.ai.assistant.service.GenerationRunner.Job;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.context.ContextBuilder;
+import in.codefarm.ai.conversation.ContentPart;
 import in.codefarm.ai.conversation.Conversations;
+import in.codefarm.ai.documents.Documents;
 import in.codefarm.ai.conversation.Conversations.NewTurn;
 import in.codefarm.ai.conversation.Conversations.OpenConversation;
 import in.codefarm.ai.conversation.Conversations.Turn;
 import in.codefarm.ai.llm.InferenceScheduler;
 import in.codefarm.ai.llm.Model;
 import in.codefarm.ai.llm.ModelCatalog;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -30,6 +33,7 @@ public class AnswerService {
     private final Conversations conversations;
     private final ModelCatalog models;
     private final ContextBuilder contexts;
+    private final Documents documents;
     private final GenerationRepository generations;
     private final InferenceScheduler scheduler;
     private final GenerationRunner runner;
@@ -39,6 +43,7 @@ public class AnswerService {
             Conversations conversations,
             ModelCatalog models,
             ContextBuilder contexts,
+            Documents documents,
             GenerationRepository generations,
             InferenceScheduler scheduler,
             GenerationRunner runner,
@@ -46,6 +51,7 @@ public class AnswerService {
         this.conversations = conversations;
         this.models = models;
         this.contexts = contexts;
+        this.documents = documents;
         this.generations = generations;
         this.scheduler = scheduler;
         this.runner = runner;
@@ -55,7 +61,8 @@ public class AnswerService {
     public SendMessageAccepted send(UUID userId, UUID conversationId, SendMessageRequest request) {
         return start(userId, start -> start.question(
                 conversations.lock(userId, conversationId),
-                new NewTurn(request.clientMessageId(), request.parentMessageId(), request.text(), request.modelId(), UUID.randomUUID()),
+                new NewTurn(request.clientMessageId(), request.parentMessageId(), request.text(), List.of(), request.modelId(), UUID.randomUUID()),
+                request.attachmentIds() == null ? List.of() : request.attachmentIds(),
                 conversations::addTurn));
     }
 
@@ -63,7 +70,8 @@ public class AnswerService {
     public SendMessageAccepted edit(UUID userId, UUID messageId, EditMessageRequest request) {
         return start(userId, start -> start.question(
                 conversations.lockByMessage(userId, messageId),
-                new NewTurn(request.clientMessageId(), null, request.text(), request.modelId(), UUID.randomUUID()),
+                new NewTurn(request.clientMessageId(), null, request.text(), List.of(), request.modelId(), UUID.randomUUID()),
+                List.of(),
                 (conversation, turn) -> conversations.addTurnBeside(conversation, messageId, turn)));
     }
 
@@ -111,7 +119,7 @@ public class AnswerService {
         }
 
         /** Saves a user's message in the way {@code add} says, unless it was sent before. */
-        Turn question(OpenConversation conversation, NewTurn sent, BiFunction<OpenConversation, NewTurn, Turn> add) {
+        Turn question(OpenConversation conversation, NewTurn sent, List<UUID> attachmentIds, BiFunction<OpenConversation, NewTurn, Turn> add) {
             Optional<Turn> earlier = conversations.findTurn(conversation.id(), sent.clientMessageId());
             if (earlier.isPresent()) {
                 return earlier.get();
@@ -119,8 +127,12 @@ public class AnswerService {
             refuseIfAnswering(conversation);
             Model model = models.get(sent.modelId() == null ? conversation.defaultModelId() : sent.modelId());
             contexts.refuseIfTooLarge(userId, model, sent.text());
+            // In this transaction: if the send is refused later, no file is attached.
+            List<ContentPart.Attachment> files = documents.attach(userId, conversation.id(), conversation.temporary(), attachmentIds).stream()
+                    .map(f -> new ContentPart.Attachment(f.documentId(), f.fileName(), f.mimeType(), f.sizeBytes()))
+                    .toList();
             Turn turn = add.apply(conversation, new NewTurn(
-                    sent.clientMessageId(), sent.parentMessageId(), sent.text(), model.id(), sent.generationId()));
+                    sent.clientMessageId(), sent.parentMessageId(), sent.text(), files, model.id(), sent.generationId()));
             prepare(conversation, turn, model);
             return turn;
         }

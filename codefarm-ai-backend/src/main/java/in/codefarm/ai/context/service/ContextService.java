@@ -9,7 +9,13 @@ import in.codefarm.ai.context.repository.TokenRatioRepository;
 import in.codefarm.ai.conversation.Conversations;
 import in.codefarm.ai.conversation.Conversations.HistoryMessage;
 import in.codefarm.ai.conversation.MessageRole;
+import in.codefarm.ai.context.Source;
+import in.codefarm.ai.documents.Documents;
+import in.codefarm.ai.documents.Passage;
+import in.codefarm.ai.documents.Scope;
 import in.codefarm.ai.jobs.JobQueue;
+import in.codefarm.ai.projects.Projects;
+import java.util.ArrayList;
 import in.codefarm.ai.llm.Cancellation;
 import in.codefarm.ai.llm.LLMMessage;
 import in.codefarm.ai.llm.Model;
@@ -36,6 +42,8 @@ class ContextService implements ContextBuilder {
     private final Summarizer summarizer;
     private final JobQueue jobs;
     private final ContextProperties properties;
+    private final Documents documents;
+    private final Projects projects;
 
     ContextService(
             Conversations conversations,
@@ -44,7 +52,9 @@ class ContextService implements ContextBuilder {
             TokenRatioRepository ratios,
             Summarizer summarizer,
             JobQueue jobs,
-            ContextProperties properties) {
+            ContextProperties properties,
+            Documents documents,
+            Projects projects) {
         this.conversations = conversations;
         this.preferences = preferences;
         this.summaries = summaries;
@@ -52,6 +62,8 @@ class ContextService implements ContextBuilder {
         this.summarizer = summarizer;
         this.jobs = jobs;
         this.properties = properties;
+        this.documents = documents;
+        this.projects = projects;
     }
 
     @Override
@@ -76,9 +88,15 @@ class ContextService implements ContextBuilder {
             return Optional.empty();
         }
         List<HistoryMessage> earlier = branch.subList(0, branch.size() - 1);
+        HistoryMessage question = branch.getLast();
+        UUID projectId = conversations.projectOf(conversationId).orElse(null);
         ContextAssembler assembler = assembler(
-                userId, model, earlier.stream().map(ContextService::toLLMMessage).toList(), branch.getLast().text());
+                userId, model, earlier.stream().map(ContextService::toLLMMessage).toList(), question.text());
         refuseIfTooLarge(assembler, model);
+        assembler = withFiles(assembler, userId, conversationId, projectId, question, cancellation);
+        if (cancellation.isCancelled()) {
+            return Optional.empty();
+        }
 
         Optional<AssembledContext> context = assembler.assemble(summariesOf(conversationId, earlier));
         if (context.isEmpty()) {
@@ -89,10 +107,59 @@ class ContextService implements ContextBuilder {
             }
             context = assembler.assemble(summariesOf(conversationId, earlier));
         }
+        ContextAssembler last = assembler;
         return context.or(() -> {
             log.warn("Chat {} is too long and has no usable summary, so its oldest messages are left out", conversationId);
-            return Optional.of(assembler.assembleWithoutOldest());
+            return Optional.of(last.assembleWithoutOldest());
         });
+    }
+
+    /**
+     * Adds the project's instructions and passages from the files this chat may use. Passages from
+     * files sent with the question come first. Passages are cut to their budget, and fewer still are
+     * used if the question wouldn't fit next to them.
+     */
+    private ContextAssembler withFiles(
+            ContextAssembler plain, UUID userId, UUID conversationId, UUID projectId, HistoryMessage question, Cancellation cancellation) {
+        String project = projectId == null ? "" : projects.instructions(userId, projectId);
+        Scope scope = Scope.chat(conversationId, projectId);
+        List<Passage> found = new ArrayList<>();
+        if (documents.hasReadyFiles(userId, scope)) {
+            if (!question.attachmentIds().isEmpty()) {
+                found.addAll(documents.retrieve(userId, question.text(), scope, question.attachmentIds(), properties.attachedPassages()));
+            }
+            documents.retrieve(userId, question.text(), scope, null, properties.maxPassages()).stream()
+                    .filter(p -> found.stream().noneMatch(f -> f.documentId().equals(p.documentId()) && f.chunkIndex() == p.chunkIndex()))
+                    .forEach(found::add);
+        }
+        if (cancellation.isCancelled()) {
+            return plain;
+        }
+        List<Source> sources = new ArrayList<>();
+        double units = 0;
+        for (Passage p : found) {
+            Source source = new Source(sources.size() + 1, p.documentId(), p.fileName(), locator(p), p.text());
+            units += TokenCounter.units(Prompts.documents(List.of(source)));
+            if (plain.counter().tokens(units) > plain.budget().passages()) {
+                break;
+            }
+            sources.add(source);
+        }
+        ContextAssembler assembler = new ContextAssembler(plain.budget(), plain.counter(), plain.customInstructions(), project,
+                plain.earlier(), plain.question(), List.copyOf(sources), found.size());
+        while (!assembler.questionFits() && !assembler.sources().isEmpty()) {
+            assembler = assembler.withSources(assembler.sources().subList(0, assembler.sources().size() - 1));
+        }
+        return assembler;
+    }
+
+    /** "p. 4", the heading, or both. */
+    private static String locator(Passage p) {
+        String page = p.page() == null ? null : "p. " + p.page();
+        if (page != null && p.heading() != null) {
+            return page + " · " + p.heading();
+        }
+        return page != null ? page : p.heading();
     }
 
     private void summarizeNow(List<HistoryMessage> earlier, Model model, ContextAssembler assembler, Cancellation cancellation) {

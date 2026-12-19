@@ -10,5 +10,5 @@ public record SendMessageRequest(
         @NotNull(message = "clientMessageId is missing.") UUID clientMessageId,
         @NotBlank(message = "Message is empty.") @Size(max = 100_000, message = "Use up to 100,000 characters.") String text,
         UUID parentMessageId,
-        @Size(max = 0, message = "Files can't be attached yet.") List<UUID> attachmentIds,
+        @Size(max = 10, message = "Attach up to 10 files.") List<UUID> attachmentIds,
         String modelId) {}

@@ -33,16 +33,32 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | 4 Branching and model controls | Edit/regenerate siblings, model picker, settings, feedback | [Doc](milestones/M4-branching-and-model-controls.md). 129 backend + 174 web + 140 mock e2e + 42 real e2e tests. ADR 023 |
 | ✅ | 5 Context engine | Budgets, summaries, context manifest | [Doc](milestones/M5-context-engine.md). 150 backend + 174 web + 140 mock e2e + 46 real e2e tests. ADR 024 |
 | ✅ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | [Doc](milestones/M6-documents-pipeline.md). 180 backend + 176 web + 142 mock e2e + 52 real e2e tests. ADRs 005, 012 |
-| ⬜ | 7 Grounded answers and projects | Citations, projects, retrieval evals | Next |
-| ⬜ | 8 Controlled tools | Registry, tool loop, approvals | |
+| ✅ | 7 Grounded answers and projects | Citations, projects, retrieval evals | [Doc](milestones/M7-grounded-answers-and-projects.md). 197 backend + 181 web + 144 mock e2e + 58 real e2e tests. ADR 025 |
+| ⬜ | 8 Controlled tools | Registry, tool loop, approvals | Next |
 | ⬜ | 9 Web search and MCP | SearXNG, page reader, MCP client | |
 | ⬜ | 10 Memory | Explicit and suggested memories, under user control | |
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 7 Grounded answers and projects
+## Current milestone: 8 Controlled tools
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>7 Grounded answers and projects checklist (done)</summary>
+
+- [x] Contract: `path` for folder imports; projects, attachments and citations were already in it
+- [x] Projects with instructions; chats move in and out; deleting one keeps its chats and files
+- [x] Scope from the row: chat, project or library, one rule for both searches
+- [x] Attachments checked when sent; unsent chat files deleted after a day, a chat's files with the chat
+- [x] Passages in a delimited block in the user's message; closing tags in files broken up
+- [x] `citation` events while streaming; markers that match no source removed when saved, outside code
+- [x] Folder import for Markdown and MDX, with paths as names
+- [x] `projects` real in `pnpm dev:hybrid`
+- [x] `pnpm eval:retrieval` on Codefarm lessons read from disk, with a decoy project, a hidden instruction and no-answer questions
+- [x] ADR 025; milestone doc `milestones/M7-grounded-answers-and-projects.md`
+
+</details>
 
 <details>
 <summary>6 Documents pipeline checklist (done)</summary>
@@ -269,3 +285,6 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-17 | Postgres ranks common words as high as rare ones. Weighting them took word search from 2 to 5 of 8 questions; the combined search stayed at 6 |
 | 2026-12-17 | Until Milestone 7, `pnpm dev:hybrid` refuses files for chats and projects. They still work on the mock |
 | 2026-12-18 | Searching a resume for "parrot" found something. Measured: an unrelated word scored as high as a real question, so no threshold can fix it. Passages found by meaning only are now labelled, with their similarity. Started [`explained/`](explained/README.md) for questions like this |
+| 2026-12-18 | Milestone 7 done. Chats use their own files, their project's and the library, and cite them. Passages go into the user's message as delimited data, and markers that match no source are removed when the answer is saved (ADR 025) |
+| 2026-12-18 | `pnpm eval:retrieval` on five Codefarm lessons: right file 7 of 7, right section only 3 of 7, because joined short sections keep the heading they share. The planted instruction was ignored, and "parrot" cited nothing |
+| 2026-12-18 | Comparing the `english` and `simple` word search moved to the deferred list: it needs a second search column, and the eval found its identifiers either way |

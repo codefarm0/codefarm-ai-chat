@@ -100,16 +100,20 @@ export const updateProject = (projectId: string, body: UpdateProjectRequest) =>
 export const deleteProject = (projectId: string) => unwrap(api.DELETE('/projects/{projectId}', { params: { path: { projectId } } }))
 
 /** Goes to the library unless it is for a project or a chat message. */
-export const uploadDocument = (file: File, { projectId, forChat = false }: { projectId?: string; forChat?: boolean } = {}) =>
+export const uploadDocument = (
+  file: File,
+  { projectId, forChat = false, path }: { projectId?: string; forChat?: boolean; path?: string } = {},
+) =>
   unwrap(
     api.POST('/documents', {
       // The contract types binary parts as strings; the serializer below sends the real file.
-      body: { file: file as unknown as string, forChat, ...(projectId ? { projectId } : {}) },
+      body: { file: file as unknown as string, forChat, ...(projectId ? { projectId } : {}), ...(path ? { path } : {}) },
       bodySerializer(body) {
         const form = new FormData()
         form.set('file', body.file as unknown as File)
         if (body.forChat) form.set('forChat', 'true')
         if (body.projectId) form.set('projectId', body.projectId)
+        if (body.path) form.set('path', body.path)
         return form
       },
     }),

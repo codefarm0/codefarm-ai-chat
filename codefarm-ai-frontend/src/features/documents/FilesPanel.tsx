@@ -1,4 +1,4 @@
-import { AlertTriangle, FileText, LoaderCircle, Trash2, Upload as UploadIcon, X } from 'lucide-react'
+import { AlertTriangle, FileText, FolderInput, LoaderCircle, Trash2, Upload as UploadIcon, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '@/api/client'
@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { toast, toastError } from '@/stores/toast'
-import { ACCEPT, describeDocument, finishedSince, summarize } from './describe'
+import { ACCEPT, describeDocument, finishedSince, folderFiles, MAX_FOLDER_FILES, summarize } from './describe'
 import { useDocumentActions } from './useDocumentActions'
 
 const BADGE = 'shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold'
@@ -95,6 +95,7 @@ export function FilesPanel({ projectId }: { projectId?: string }) {
   const documents = useDocuments(projectId)
   const { uploads, upload, dismiss, retry, remove } = useDocumentActions(projectId)
   const input = useRef<HTMLInputElement>(null)
+  const folder = useRef<HTMLInputElement>(null)
   const drop = useRef<HTMLButtonElement>(null)
   const [over, setOver] = useState(false)
   const [deleting, setDeleting] = useState<Document | null>(null)
@@ -138,6 +139,28 @@ export function FilesPanel({ projectId }: { projectId?: string }) {
           if (files.length > 0) void upload(files)
         }}
       />
+      <input
+        ref={folder}
+        type="file"
+        multiple
+        // Not in React's types yet. Every current browser supports it.
+        {...{ webkitdirectory: '' }}
+        className="hidden"
+        data-testid="folder-input"
+        onChange={(e) => {
+          const { picked, skipped } = folderFiles([...(e.target.files ?? [])])
+          e.target.value = ''
+          if (picked.length === 0) {
+            toastError('This folder has no Markdown files.')
+            return
+          }
+          if (skipped > 0) {
+            const more = picked.length === MAX_FOLDER_FILES ? ` Up to ${MAX_FOLDER_FILES} are imported at once.` : ''
+            toast(`Importing ${picked.length} Markdown ${picked.length === 1 ? 'file' : 'files'}. ${skipped} other ${skipped === 1 ? 'file was' : 'files were'} left out.${more}`)
+          }
+          void upload(picked)
+        }}
+      />
       <button
         ref={drop}
         type="button"
@@ -155,6 +178,10 @@ export function FilesPanel({ projectId }: { projectId?: string }) {
         <span className="text-sm font-semibold">Drop files or browse</span>
         <span className="text-xs text-muted-foreground">PDF, Markdown or text, up to 25 MB</span>
       </button>
+      <Button variant="outline" className="h-11 self-start sm:h-9" onClick={() => folder.current?.click()}>
+        <FolderInput className="size-4" aria-hidden />
+        Import a folder of Markdown
+      </Button>
 
       <p className="sr-only" aria-live="polite" data-testid="files-announcer">
         {announcement}

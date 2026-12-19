@@ -5,6 +5,9 @@ import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.documents.dto.DocumentSearchResponse;
 import in.codefarm.ai.documents.repository.PassageQuery;
 import in.codefarm.ai.llm.EmbeddingGateway;
+import in.codefarm.ai.documents.Passage;
+import in.codefarm.ai.documents.Scope;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +42,17 @@ public class DocumentSearch {
             log.warn("Searching by words only: {}", e.getMessage());
         }
         return new DocumentSearchResponse(
-                passages.search(userId, question, embedding, embeddings.model(), limit), embedding != null);
+                passages.search(userId, question, embedding, embeddings.model(), Scope.everythingButChats(), null, limit), embedding != null);
+    }
+
+    /** For an answer. Without the embedding model, by words only. */
+    public List<Passage> retrieve(UUID userId, String question, Scope scope, List<UUID> only, int limit) {
+        float[] embedding = null;
+        try {
+            embedding = embeddings.embedQuestion(question);
+        } catch (ApiException e) {
+            log.warn("Retrieving by words only: {}", e.getMessage());
+        }
+        return passages.search(userId, question, embedding, embeddings.model(), scope, only, limit);
     }
 }

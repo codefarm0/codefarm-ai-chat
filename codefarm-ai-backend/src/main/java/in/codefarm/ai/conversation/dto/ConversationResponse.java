@@ -10,6 +10,7 @@ public record ConversationResponse(
         TitleSource titleSource,
         ConversationStatus status,
         boolean isTemporary,
+        UUID projectId,
         String defaultModelId,
         String preview,
         UUID activeLeafMessageId,

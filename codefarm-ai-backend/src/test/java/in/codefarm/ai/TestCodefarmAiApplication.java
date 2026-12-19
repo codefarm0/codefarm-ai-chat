@@ -88,6 +88,10 @@ public class TestCodefarmAiApplication {
             reply.say("Arr! ");
         }
         Duration pause = Duration.ofMillis(question.contains("slow") ? 150 : 40);
+        if (question.startsWith("<documents>")) {
+            // A real citation, and one of a passage that wasn't given, which is removed when saved.
+            reply.sayWords("Your files say so [1]. This cites nothing [9].\n\n", pause);
+        }
         int repeat = question.contains("long") ? 20 : 1;
         for (int i = 0; i < repeat; i++) {
             reply.sayWords(REPLY.formatted(questions, request.get("model").asString()) + (i + 1 < repeat ? "\n\n" : ""), pause);

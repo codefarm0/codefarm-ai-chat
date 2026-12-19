@@ -272,7 +272,9 @@ class DocumentsTest {
         upload("a.png", new byte[] {1}).expectProblem(415, "UNSUPPORTED_FILE_TYPE");
         upload("a.pdf", new byte[] {1}).expectProblem(415, "UNSUPPORTED_FILE_TYPE");
         browser.upload("/documents?projectId=" + UUID.randomUUID(), "a.md", new byte[] {'a'}).expectProblem(400, "VALIDATION_FAILED");
-        browser.upload("/documents?forChat=true", "a.md", new byte[] {'a'}).expectProblem(400, "VALIDATION_FAILED");
+        String project = browser.post("/projects", "{\"name\":\"P\"}").expect(201, "Project").at("$.id");
+        browser.upload("/documents?forChat=true&projectId=" + project, "a.md", new byte[] {'a'}).expectProblem(400, "VALIDATION_FAILED");
+        browser.upload("/documents?path=../a.md", "a.md", new byte[] {'a'}).expectProblem(400, "VALIDATION_FAILED");
         browser.post("/documents", null).expect(400, "ProblemDetails");
         storage.down = true;
         upload("a.md", new byte[] {'a'}).expectProblem(503, "STORAGE_UNAVAILABLE");
@@ -326,7 +328,7 @@ class DocumentsTest {
         upload("mine.txt", "Something completely different");
         runJobs();
         assertThat(search("zebra").<List<String>>at("$.items[*].fileName")).containsExactly("mine.txt");
-        assertThat(passages.search(userId(), "zebra", FakeEmbeddings.of("zebra"), "fake", 30)).hasSize(1);
+        assertThat(passages.search(userId(), "zebra", FakeEmbeddings.of("zebra"), "fake", Scope.everythingButChats(), null, 30)).hasSize(1);
         browser = owner;
         assertThat(search("password stripes").<String>at("$.items[0].fileName")).isEqualTo("secret.txt");
     }

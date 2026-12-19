@@ -1,5 +1,6 @@
 package in.codefarm.ai.assistant.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import in.codefarm.ai.common.ErrorCode;
@@ -20,6 +21,10 @@ public sealed interface EventPayload {
     record Started(UUID generationId, String modelId, int contextWindow, int estimatedPromptTokens) implements EventPayload {}
 
     record TextDelta(String text) implements EventPayload {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Citation(int marker, String sourceType, String sourceId, String title, String locator, String url, String snippet)
+            implements EventPayload {}
 
     record UsageReported(@JsonUnwrapped Usage usage) implements EventPayload {}
 
