@@ -2,6 +2,7 @@ package in.codefarm.ai.conversation.repository;
 
 import in.codefarm.ai.conversation.entity.ConversationEntity;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jdbc.repository.query.Modifying;
@@ -40,10 +41,11 @@ public interface ConversationRepository extends Repository<ConversationEntity, U
     @Query("UPDATE conversations SET active_leaf_message_id = :leafId WHERE id = :id AND user_id = :userId")
     void showBranch(UUID id, UUID userId, UUID leafId);
 
-    /** Returns how many there were. A chat that gets a message at this moment is kept. */
-    @Modifying
-    @Query("DELETE FROM conversations WHERE is_temporary AND updated_at < :time")
-    int deleteTemporaryBefore(Instant time);
+    /** With their owners, so that each can be deleted like any other chat. */
+    @Query("SELECT id, user_id FROM conversations WHERE is_temporary AND updated_at < :time")
+    List<Expired> findTemporaryBefore(Instant time);
+
+    record Expired(UUID id, UUID userId) {}
 
     /** Changes what isn't null. Returns 0 if the user has no such chat. */
     @Modifying
@@ -53,10 +55,11 @@ public interface ConversationRepository extends Repository<ConversationEntity, U
                 title_source = CASE WHEN CAST(:title AS text) IS NULL THEN title_source ELSE 'USER' END,
                 status = coalesce(CAST(:status AS text), status),
                 default_model_id = coalesce(CAST(:modelId AS text), default_model_id),
+                project_id = CASE WHEN :changeProject THEN CAST(:projectId AS uuid) ELSE project_id END,
                 updated_at = now()
             WHERE id = :id AND user_id = :userId
             """)
-    int update(UUID id, UUID userId, String title, String status, String modelId);
+    int update(UUID id, UUID userId, String title, String status, String modelId, boolean changeProject, UUID projectId);
 
     /** Leaves {@code updated_at} alone, so that the chat doesn't jump to the top of the list. */
     @Modifying
@@ -68,6 +71,9 @@ public interface ConversationRepository extends Repository<ConversationEntity, U
             WHERE id = :id AND title_source = 'DEFAULT' AND NOT is_temporary AND active_leaf_message_id IS NOT NULL
             """)
     Optional<UUID> findLeafOfUntitled(UUID id);
+
+    @Query("SELECT project_id FROM conversations WHERE id = :id AND project_id IS NOT NULL")
+    Optional<UUID> findProjectId(UUID id);
 
     @Query("SELECT active_leaf_message_id FROM conversations WHERE id = :id AND active_leaf_message_id IS NOT NULL")
     Optional<UUID> findLeaf(UUID id);

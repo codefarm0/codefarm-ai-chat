@@ -27,7 +27,7 @@ final class TextExtractor {
     static ExtractedText extract(FileType type, byte[] content) {
         return switch (type) {
             case PDF -> pdf(content);
-            case MARKDOWN -> new ExtractedText(markdown(decode(content)), null);
+            case MARKDOWN -> new ExtractedText(markdown(withoutMetadata(decode(content))), null);
             case TEXT -> new ExtractedText(paragraphs(decode(content), null), null);
         };
     }
@@ -62,6 +62,39 @@ final class TextExtractor {
     }
 
     /** Headings stay in the text too, because they say what follows. */
+    private static final java.util.regex.Pattern FRONT_MATTER = java.util.regex.Pattern.compile("(?s)\\A---\\R(.*?)\\R---\\R?");
+    private static final java.util.regex.Pattern TITLE = java.util.regex.Pattern.compile("(?m)^title:\\s*[\"']?(.+?)[\"']?\\s*$");
+    /** An MDX import or export, or a line that is only a component tag such as {@code <Callout type="tip">}. */
+    private static final java.util.regex.Pattern MDX_LINE =
+            java.util.regex.Pattern.compile("(?m)^(?:(?:import|export)\\s.*|\\s*</?[A-Z][\\w.]*(?:\\s[^>]*)?/?>\\s*)$\\R?");
+
+    /**
+     * Front matter is metadata, not text, except its title, which becomes the first heading. Lines
+     * of MDX code go too, but code blocks stay as they are.
+     */
+    static String withoutMetadata(String text) {
+        String body = text;
+        String title = null;
+        java.util.regex.Matcher front = FRONT_MATTER.matcher(text);
+        if (front.find()) {
+            java.util.regex.Matcher t = TITLE.matcher(front.group(1));
+            title = t.find() ? t.group(1).strip() : null;
+            body = text.substring(front.end());
+        }
+        StringBuilder clean = new StringBuilder();
+        boolean code = false;
+        for (String line : body.split("\\R", -1)) {
+            if (line.stripLeading().startsWith("```")) {
+                code = !code;
+            }
+            if (code || !MDX_LINE.matcher(line).matches()) {
+                clean.append(line).append('\n');
+            }
+        }
+        String result = clean.toString();
+        return title == null || result.stripLeading().startsWith("# ") ? result : "# " + title + "\n\n" + result;
+    }
+
     private static List<Block> markdown(String text) {
         List<Block> blocks = new ArrayList<>();
         String[] headings = new String[6];

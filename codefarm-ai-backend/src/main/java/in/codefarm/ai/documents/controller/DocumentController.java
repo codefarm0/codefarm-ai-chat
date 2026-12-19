@@ -37,8 +37,7 @@ class DocumentController {
 
     @GetMapping
     List<DocumentResponse> listDocuments(@RequestParam(required = false) UUID projectId) {
-        // No project exists before Milestone 7, so none has files.
-        return projectId == null ? documents.list(currentUser.id()) : List.of();
+        return documents.list(currentUser.id(), projectId);
     }
 
     @PostMapping
@@ -46,17 +45,12 @@ class DocumentController {
     DocumentResponse uploadDocument(
             @RequestParam(required = false) MultipartFile file,
             @RequestParam(required = false) UUID projectId,
-            @RequestParam(defaultValue = "false") boolean forChat) throws IOException {
-        if (forChat) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Chats can't use files yet. You can add this one on the Documents page.");
-        }
-        if (projectId != null) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Projects can't use files yet. You can add this one on the Documents page.");
-        }
+            @RequestParam(defaultValue = "false") boolean forChat,
+            @RequestParam(required = false) String path) throws IOException {
         if (file == null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Choose a file to upload.");
         }
-        return documents.upload(currentUser.id(), file.getOriginalFilename(), file.getBytes());
+        return documents.upload(currentUser.id(), file.getOriginalFilename(), path, file.getBytes(), projectId, forChat);
     }
 
     @GetMapping("/search")

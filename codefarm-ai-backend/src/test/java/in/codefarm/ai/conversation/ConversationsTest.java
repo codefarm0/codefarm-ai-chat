@@ -76,7 +76,7 @@ class ConversationsTest {
         browser.post("/conversations", "{\"modelId\":\"gpt\"}").expectProblem(400, "MODEL_NOT_FOUND");
         assertThat(browser.post("/conversations", "{\"projectId\":\"%s\"}".formatted(UUID.randomUUID()))
                         .expectProblem(400, "VALIDATION_FAILED").<String>at("$.detail"))
-                .isEqualTo("Projects aren't available yet.");
+                .isEqualTo("That project doesn't exist.");
         browser.post("/conversations", "{\"assistantId\":\"%s\"}".formatted(UUID.randomUUID()))
                 .expectProblem(400, "VALIDATION_FAILED");
     }

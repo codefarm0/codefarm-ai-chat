@@ -1,6 +1,7 @@
 package in.codefarm.ai.documents.repository;
 
 import in.codefarm.ai.documents.Passage;
+import in.codefarm.ai.documents.Scope;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -30,8 +31,17 @@ public class PassageQuery {
      *
      * @param embedding of the question, or null to search by words only
      */
+    /** Ready files in the scope, by the rules of ADR 018. */
+    // Starts with a space: a text block drops the one before its end, where this is appended.
+    static final String IN_SCOPE = " " + """
+            d.status = 'READY'
+              AND ((NOT d.for_chat AND (d.project_id IS NULL OR :allProjects OR d.project_id = CAST(:projectId AS uuid)))
+                   OR (d.for_chat AND d.conversation_id = CAST(:conversationId AS uuid)))
+              AND (CAST(:only AS text) IS NULL OR d.id = ANY (CAST(string_to_array(:only, ',') AS uuid[])))
+            """;
+
     @Transactional
-    public List<Passage> search(UUID userId, String question, float[] embedding, String model, int limit) {
+    public List<Passage> search(UUID userId, String question, float[] embedding, String model, Scope scope, List<UUID> only, int limit) {
         // The index returns the nearest passages of all users, and filters afterwards. Without this it
         // would stop there, and could leave one with few passages or none.
         jdbc.sql("SET LOCAL hnsw.iterative_scan = 'relaxed_order'").update();
@@ -41,7 +51,7 @@ public class PassageQuery {
                             FROM chunk_embeddings_768 e
                             JOIN document_chunks c ON c.id = e.chunk_id
                             JOIN documents d ON d.id = c.document_id
-                            WHERE c.user_id = :userId AND d.status = 'READY' AND e.model = :model
+                            WHERE c.user_id = :userId AND e.model = :model AND """ + IN_SCOPE + """
                               AND CAST(:embedding AS vector) IS NOT NULL
                             ORDER BY e.embedding <=> CAST(:embedding AS vector)
                             LIMIT :candidates
@@ -53,7 +63,7 @@ public class PassageQuery {
                             FROM words w
                             JOIN document_chunks c ON c.search_vector @@ CAST(quote_literal(w.lexeme) AS tsquery)
                             JOIN documents d ON d.id = c.document_id
-                            WHERE c.user_id = :userId AND d.status = 'READY'
+                            WHERE c.user_id = :userId AND """ + IN_SCOPE + """
                         ), weights AS (
                             -- Postgres ranks "chat" like "Netty". The rarer a word is in these files, the more it tells.
                             SELECT lexeme, ln(1 + (SELECT count(*) FROM document_chunks WHERE user_id = :userId) / CAST(count(*) AS float8)) AS weight
@@ -82,6 +92,10 @@ public class PassageQuery {
                 .param("model", model)
                 .param("userId", userId)
                 .param("question", question)
+                .param("allProjects", scope.allProjects())
+                .param("projectId", scope.projectId())
+                .param("conversationId", scope.conversationId())
+                .param("only", only == null ? null : String.join(",", only.stream().map(UUID::toString).toList()))
                 .param("candidates", CANDIDATES)
                 .param("limit", limit)
                 .query(Passage.class)

@@ -24,6 +24,7 @@ import in.codefarm.ai.conversation.repository.ConversationSearchQuery.Hit;
 import in.codefarm.ai.conversation.repository.MessageRepository;
 import in.codefarm.ai.llm.Model;
 import in.codefarm.ai.llm.ModelCatalog;
+import in.codefarm.ai.projects.Projects;
 import in.codefarm.ai.settings.UserPreferences;
 import java.time.Instant;
 import java.util.List;
@@ -48,6 +49,7 @@ public class ConversationService {
     private final ModelCatalog models;
     private final UserPreferences preferences;
     private final ConversationSearchQuery search;
+    private final Projects projects;
     private final ApplicationEventPublisher events;
 
     public ConversationService(
@@ -57,6 +59,7 @@ public class ConversationService {
             ModelCatalog models,
             UserPreferences preferences,
             ConversationSearchQuery search,
+            Projects projects,
             ApplicationEventPublisher events) {
         this.conversations = conversations;
         this.list = list;
@@ -64,11 +67,15 @@ public class ConversationService {
         this.models = models;
         this.preferences = preferences;
         this.search = search;
+        this.projects = projects;
         this.events = events;
     }
 
     public ConversationResponse create(UUID userId, CreateConversationRequest request) {
         Model model = request.modelId() == null ? preferences.modelForNewChats(userId) : models.get(request.modelId());
+        if (request.projectId() != null) {
+            projects.requireOwn(userId, request.projectId());
+        }
         boolean titled = request.title() != null && !request.title().isBlank();
         Instant now = Instant.now();
         ConversationEntity created = conversations.save(new ConversationEntity(
@@ -80,6 +87,7 @@ public class ConversationService {
                 request.isTemporary(),
                 model.id(),
                 null,
+                request.projectId(),
                 now,
                 now));
         return get(userId, created.id());
@@ -94,13 +102,9 @@ public class ConversationService {
     }
 
     public ConversationPage list(UUID userId, ConversationStatus status, UUID projectId, String cursor, int limit) {
-        if (projectId != null) {
-            // There are no projects before Milestone 7, so no chat can be in one.
-            return new ConversationPage(List.of(), null);
-        }
         Position after = cursor == null ? null : Cursor.decode(cursor);
         // One more than asked for shows whether there is a next page.
-        List<Row> rows = list.list(userId, ConversationEntity.Status.valueOf(status.name()), after, limit + 1);
+        List<Row> rows = list.list(userId, ConversationEntity.Status.valueOf(status.name()), projectId, after, limit + 1);
         List<Row> page = rows.subList(0, Math.min(limit, rows.size()));
         String next = rows.size() > limit ? Cursor.encode(page.getLast().conversation()) : null;
         return new ConversationPage(page.stream().map(row -> toResponse(row, true)).toList(), next);
@@ -122,8 +126,10 @@ public class ConversationService {
         if (request.isEmpty()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Nothing to change.");
         }
+        UUID projectId = null;
         if (request.projectId() != null && !request.projectId().isNull()) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Projects aren't available yet.");
+            projectId = parseId(request.projectId().asString());
+            projects.requireOwn(userId, projectId);
         }
         if (request.assistantId() != null && !request.assistantId().isNull()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Assistants aren't available yet.");
@@ -133,7 +139,9 @@ public class ConversationService {
                 userId,
                 request.title() == null ? null : request.title().strip(),
                 request.status() == null ? null : request.status().name(),
-                request.defaultModelId() == null ? null : models.get(request.defaultModelId()).id());
+                request.defaultModelId() == null ? null : models.get(request.defaultModelId()).id(),
+                request.projectId() != null,
+                projectId);
         if (updated == 0) {
             throw notFound();
         }
@@ -154,13 +162,32 @@ public class ConversationService {
         return thread(userId, conversationId);
     }
 
-    /** The lock waits for a send that is being saved, so that its answer is stopped as well. */
+    /**
+     * The lock waits for a send that is being saved, so that its answer is stopped as well. The event
+     * comes first, so that the chat's files can still be found and their originals deleted.
+     */
     @Transactional
     public void delete(UUID userId, UUID conversationId) {
         conversations.findWithLockByIdAndUserId(conversationId, userId).orElseThrow(ConversationService::notFound);
         Leaf leaf = list.find(userId, conversationId).leaf();
+        events.publishEvent(new ConversationDeleted(userId, conversationId, leaf == null ? null : leaf.activeGenerationId()));
         conversations.delete(conversationId, userId);
-        events.publishEvent(new ConversationDeleted(conversationId, leaf == null ? null : leaf.activeGenerationId()));
+    }
+
+    /** For the cleanup. A chat that got a message since it was found is kept. */
+    @Transactional
+    public void deleteIfStillExpired(UUID userId, UUID conversationId, Instant before) {
+        conversations.findWithLockByIdAndUserId(conversationId, userId)
+                .filter(c -> c.temporary() && c.updatedAt().isBefore(before))
+                .ifPresent(c -> delete(userId, conversationId));
+    }
+
+    private static UUID parseId(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "That project doesn't exist.");
+        }
     }
 
     public ConversationSearchResult search(UUID userId, String query, int limit) {
@@ -206,6 +233,7 @@ public class ConversationService {
                 ConversationResponse.TitleSource.valueOf(c.titleSource().name()),
                 ConversationStatus.valueOf(c.status().name()),
                 c.temporary(),
+                c.projectId(),
                 c.defaultModelId(),
                 hasPreview ? row.leaf().text() : null,
                 c.activeLeafMessageId(),

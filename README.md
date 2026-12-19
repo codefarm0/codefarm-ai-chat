@@ -36,7 +36,7 @@ pnpm api:dev             # Spring Boot on http://localhost:8090, leave it runnin
 pnpm dev:hybrid          # in a second terminal: finished features real, the rest mocked
 ```
 
-Create an account in the app, and your chats are saved in Postgres and your files in SeaweedFS. Answers come from your local Ollama models. Check the server with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops both and keeps their data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
+Create an account in the app, and your chats are saved in Postgres and your files in SeaweedFS. Answers come from your local Ollama models, use your files and cite them. Projects group chats, files and instructions. Check the server with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops both and keeps their data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
 
 Open the mock toolbar (the flask button, bottom right on desktop, top right on phones) to choose what the next answer does: reasoning, tools, approval, dropped connection, server restart, Ollama down, and more.
 
@@ -52,6 +52,7 @@ pnpm build          # production build
 pnpm api:test       # backend tests; needs Docker, starts its own Postgres and SeaweedFS
 pnpm benchmark      # compares the installed chat models, takes 10 minutes or more
 pnpm eval:context   # does a long chat still know its beginning? real model, needs Docker, about 2 minutes
+CORPUS_DIR=<folder of Markdown lessons> pnpm eval:retrieval   # do answers cite the right file? real model, needs Docker, about 3 minutes
 ```
 
 ## Change the API

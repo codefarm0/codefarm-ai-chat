@@ -10,6 +10,7 @@ import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.context.AssembledContext;
 import in.codefarm.ai.context.ContextBuilder;
+import in.codefarm.ai.conversation.ContentPart;
 import in.codefarm.ai.conversation.ConversationDeleted;
 import in.codefarm.ai.conversation.Conversations;
 import in.codefarm.ai.conversation.MessageStatus;
@@ -142,6 +143,7 @@ class GenerationRunner {
 
         private final AnswerBuilder answer = new AnswerBuilder();
         private AssembledContext context;
+        private Citations citations = new Citations(List.of());
         private Instant startedAt;
         private Instant firstTokenAt;
         private Instant savedAt;
@@ -187,8 +189,10 @@ class GenerationRunner {
             context = contexts.build(job.userId(), job.conversationId(), job.questionId(), job.model(), cancellation).orElse(null);
             if (context == null) {
                 cancellation.cancel();
+                return false;
             }
-            return context != null;
+            citations = new Citations(context.sources());
+            return true;
         }
 
         /** Returns false if the chat was deleted before this answer could be found and stopped. */
@@ -217,6 +221,12 @@ class GenerationRunner {
                 case LLMEvent.ContentDelta(String text) -> {
                     answer.addText(text);
                     stream.publish(GenerationEvent.CONTENT, new EventPayload.TextDelta(text));
+                    // As soon as a marker is complete, so that its chip appears while the answer is written.
+                    for (ContentPart.Citation c : citations.newIn(answer.text())) {
+                        answer.addCitation(c);
+                        stream.publish(GenerationEvent.CITATION, new EventPayload.Citation(
+                                c.marker(), c.sourceType(), c.sourceId(), c.title(), c.locator(), c.url(), c.snippet()));
+                    }
                 }
                 case LLMEvent.Finished f -> {
                     finished = f;
@@ -276,8 +286,10 @@ class GenerationRunner {
             }
         }
 
+        /** While it is written, as it streams. At the end, without markers that cite nothing. */
         private void save(MessageStatus status) {
-            conversations.updateAnswer(job.answerId(), answer.content(), status);
+            boolean last = status != MessageStatus.STREAMING;
+            conversations.updateAnswer(job.answerId(), last ? answer.content(citations::clean) : answer.content(), status);
         }
     }
 

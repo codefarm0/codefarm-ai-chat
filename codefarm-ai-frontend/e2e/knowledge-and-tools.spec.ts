@@ -1,4 +1,6 @@
 /** F3: projects, documents, citations, tools and Under the hood, at desktop and phone sizes. */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { DOC_NOTES_ID, STREAM_ANSWER } from '../src/mocks/fixtures'
 import { expect, mockSettings, openConversation, openMenuIfNeeded, sendFromComposer, test, useToolbar } from './fixtures'
@@ -115,6 +117,31 @@ test.describe('documents', () => {
     await page.getByRole('button', { name: 'Delete my-notes.md' }).click()
     await page.getByRole('dialog', { name: 'Delete file?' }).getByRole('button', { name: 'Delete' }).click()
     await expect(row(page, 'my-notes.md')).toHaveCount(0)
+  })
+
+  test('import a folder: Markdown and MDX keep their paths, the rest is left out', async ({ page }, info) => {
+    const folder = info.outputPath('lessons')
+    mkdirSync(join(folder, 'kafka'), { recursive: true })
+    mkdirSync(join(folder, '.git'), { recursive: true })
+    writeFileSync(join(folder, 'kafka', 'consumers.mdx'), '# Consumers\n\nText.')
+    writeFileSync(join(folder, 'intro.md'), '# Intro\n\nText.')
+    writeFileSync(join(folder, '.git', 'HEAD.md'), 'ref')
+    writeFileSync(join(folder, 'logo.png'), 'png')
+    const empty = info.outputPath('pictures')
+    mkdirSync(empty, { recursive: true })
+    writeFileSync(join(empty, 'logo.png'), 'png')
+
+    await mockSettings(page, {})
+    await page.goto('/')
+    await openProject(page)
+    await page.getByTestId('folder-input').setInputFiles(folder)
+    await expect(page.getByText('Importing 2 Markdown files. 2 other files were left out.')).toBeVisible()
+    await expect(row(page, 'kafka/consumers.mdx')).toHaveAttribute('data-status', 'ready', { timeout: 15_000 })
+    await expect(row(page, 'intro.md')).toBeVisible()
+    await expect(row(page, 'HEAD.md')).toHaveCount(0)
+
+    await page.getByTestId('folder-input').setInputFiles(empty)
+    await expect(page.getByText('This folder has no Markdown files.')).toBeVisible()
   })
 
   test('refused files say why, next to the ones that work', async ({ page }) => {

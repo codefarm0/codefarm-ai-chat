@@ -47,9 +47,10 @@ public class ConversationListQuery {
     }
 
     /** Most recently updated first. Temporary chats are never listed. */
-    public List<Row> list(UUID userId, ConversationEntity.Status status, Position after, int limit) {
+    public List<Row> list(UUID userId, ConversationEntity.Status status, UUID projectId, Position after, int limit) {
         return jdbc.sql(SELECT + """
                          AND c.status = :status AND NOT c.is_temporary
+                         AND (CAST(:projectId AS uuid) IS NULL OR c.project_id = CAST(:projectId AS uuid))
                          AND (CAST(:afterId AS uuid) IS NULL
                               OR (c.updated_at, c.id) < (CAST(:afterTime AS timestamptz), CAST(:afterId AS uuid)))
                         ORDER BY c.updated_at DESC, c.id DESC
@@ -57,6 +58,7 @@ public class ConversationListQuery {
                         """)
                 .param("userId", userId)
                 .param("status", status.name())
+                .param("projectId", projectId)
                 .param("afterId", after == null ? null : after.id())
                 .param("afterTime", after == null ? null : after.updatedAt().atOffset(ZoneOffset.UTC))
                 .param("limit", limit)
@@ -86,6 +88,7 @@ public class ConversationListQuery {
                 rs.getBoolean("is_temporary"),
                 rs.getString("default_model_id"),
                 rs.getObject("active_leaf_message_id", UUID.class),
+                rs.getObject("project_id", UUID.class),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),
                 rs.getObject("updated_at", OffsetDateTime.class).toInstant());
         Leaf leaf = rs.getObject("leaf_id") == null

@@ -16,6 +16,7 @@ public record ConversationEntity(
         @Column("is_temporary") boolean temporary,
         String defaultModelId,
         UUID activeLeafMessageId,
+        UUID projectId,
         Instant createdAt,
         Instant updatedAt) {
 

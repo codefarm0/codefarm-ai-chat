@@ -98,7 +98,7 @@ export function toDocument({ job: _job, ...doc }: StoredDocument): Document {
   return doc
 }
 
-const TYPES: Record<string, string> = { pdf: 'application/pdf', md: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain' }
+const TYPES: Record<string, string> = { pdf: 'application/pdf', md: 'text/markdown', mdx: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain' }
 
 /** The type from the extension, checked against the content. Null when it isn't supported. */
 export function detectType(fileName: string, head: Uint8Array): string | null {

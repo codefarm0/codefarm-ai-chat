@@ -17,15 +17,26 @@ public class TemporaryChatCleanup {
     private static final Logger log = LoggerFactory.getLogger(TemporaryChatCleanup.class);
 
     private final ConversationRepository conversations;
+    private final ConversationService service;
 
-    public TemporaryChatCleanup(ConversationRepository conversations) {
+    public TemporaryChatCleanup(ConversationRepository conversations, ConversationService service) {
         this.conversations = conversations;
+        this.service = service;
     }
 
     /** Also right after a start, for a server that isn't always on. */
     @Scheduled(fixedDelayString = "10m")
     public void deleteExpired() {
-        int deleted = conversations.deleteTemporaryBefore(Instant.now().minus(LIFETIME));
+        int deleted = 0;
+        // One at a time, like a delete by the user: it stops a running answer and removes the chat's files.
+        for (ConversationRepository.Expired chat : conversations.findTemporaryBefore(Instant.now().minus(LIFETIME))) {
+            try {
+                service.deleteIfStillExpired(chat.userId(), chat.id(), Instant.now().minus(LIFETIME));
+                deleted++;
+            } catch (RuntimeException e) {
+                log.warn("Could not delete temporary chat {}", chat.id(), e);
+            }
+        }
         if (deleted > 0) {
             log.info("Deleted {} temporary chats", deleted);
         }

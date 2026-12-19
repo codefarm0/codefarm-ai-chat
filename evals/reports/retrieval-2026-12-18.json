@@ -1,0 +1,178 @@
+{
+  "date": "2026-12-18T18:08:56.764Z",
+  "model": "qwen2.5-7b",
+  "results": [
+    {
+      "id": "write-behind-risk",
+      "noAnswer": false,
+      "passages": 5,
+      "cited": [
+        "system-design/02-core-building-blocks/caching-patterns.mdx"
+      ],
+      "locations": [
+        "Caching Patterns: Cache-Aside, Read-Through, Write-Through, and More > Write-Behind (Write-Back)"
+      ],
+      "citedRight": true,
+      "placeRight": true,
+      "markersValid": true,
+      "outOfScope": false,
+      "answered": true,
+      "rejected": false,
+      "abstained": false,
+      "seconds": 2.007,
+      "text": "The main risk of write-behind caching is the risk of data loss if the cache fails before the data is written to the database [1]."
+    },
+    {
+      "id": "two-choices",
+      "noAnswer": false,
+      "passages": 5,
+      "cited": [
+        "system-design/02-core-building-blocks/load-balancing-strategies.mdx"
+      ],
+      "locations": [
+        "Load Balancing Strategies: L4 vs L7, Algorithms, and Health Checks"
+      ],
+      "citedRight": true,
+      "placeRight": false,
+      "markersValid": true,
+      "outOfScope": false,
+      "answered": true,
+      "rejected": false,
+      "abstained": false,
+      "seconds": 2.293,
+      "text": "The random with two choices load balancing algorithm picks two servers at random and selects the one with the lower load. This method provides good load distribution with less overhead compared to checking all servers [1]."
+    },
+    {
+      "id": "dead-letter",
+      "noAnswer": false,
+      "passages": 6,
+      "cited": [
+        "system-design/02-core-building-blocks/message-queues.mdx"
+      ],
+      "locations": [
+        "Message Queues: Async Communication, Patterns, and Reliability > Reliability and Fault Tolerance"
+      ],
+      "citedRight": true,
+      "placeRight": false,
+      "markersValid": true,
+      "outOfScope": false,
+      "answered": true,
+      "rejected": false,
+      "abstained": false,
+      "seconds": 2.161,
+      "text": "Messages that repeatedly fail to be processed are moved to a Dead Letter Queue (DLQ) for later inspection, as mentioned in [1]. This prevents the messages from clogging the main queue."
+    },
+    {
+      "id": "circuit-states",
+      "noAnswer": false,
+      "passages": 5,
+      "cited": [
+        "system-design/08-security-reliability/reliability-patterns.mdx"
+      ],
+      "locations": [
+        "Reliability Patterns: Circuit Breakers, Retries, Fallbacks, and Graceful Degradation > Circuit Breaker Pattern"
+      ],
+      "citedRight": true,
+      "placeRight": true,
+      "markersValid": true,
+      "outOfScope": false,
+      "answered": true,
+      "rejected": false,
+      "abstained": false,
+      "seconds": 1.002,
+      "text": "The states of a circuit breaker are Closed, Open, and Half-Open [1]."
+    },
+    {
+      "id": "bulkhead",
+      "noAnswer": false,
+      "passages": 6,
+      "cited": [
+        "system-design/08-security-reliability/reliability-patterns.mdx"
+      ],
+      "locations": [
+        "Reliability Patterns: Circuit Breakers, Retries, Fallbacks, and Graceful Degradation"
+      ],
+      "citedRight": true,
+      "placeRight": false,
+      "markersValid": true,
+      "outOfScope": false,
+      "answered": true,
+      "rejected": false,
+      "abstained": false,
+      "seconds": 6.51,
+      "text": "The bulkhead pattern is used to isolate components so that failure in one doesn't affect others [1]."
+    },
+    {
+      "id": "mcp-local-tools",
+      "noAnswer": false,
+      "passages": 2,
+      "cited": [
+        "spring-ai/04-tool-calling-mcp-agent-evaluation/model-context-protocol.mdx"
+      ],
+      "locations": [
+        "MCP: Sharing Tools Across Apps, Teams & Models > 3. Combining Local Tools and MCP Tools on the Same Agent"
+      ],
+      "citedRight": true,
+      "placeRight": true,
+      "markersValid": true,
+      "outOfScope": false,
+      "answered": true,
+      "rejected": false,
+      "abstained": false,
+      "seconds": 9.202,
+      "text": "Yes, one `ChatClient` can use both local `@Tool` classes and MCP tools together. According to passage [1], a `ChatClient` doesn't distinguish between local and remote tools once they are converted into `ToolCallback`s. The relevant code snippet shows how local tools like `CalculatorTools` and `EscalationTools` can be combined with remote tools from an MCP server:\n\n```java\nthis.chatClient = builder\n    .defaultTools(new CalculatorTools(), new EscalationTools(ticketService)) // local\n    .defaultToolCallbacks(mcpTools.getToolCallbacks())                       // remote, via MCP\n    .build();\n```\n\nThis configuration allows for a flexible and unified approach where tools from different sources can be seamlessly integrated and used by the same `ChatClient`."
+    },
+    {
+      "id": "on-call",
+      "noAnswer": false,
+      "passages": 5,
+      "cited": [
+        "notes/team-handbook.md"
+      ],
+      "locations": [
+        "Team handbook"
+      ],
+      "citedRight": true,
+      "placeRight": false,
+      "markersValid": true,
+      "outOfScope": false,
+      "answered": true,
+      "rejected": false,
+      "abstained": false,
+      "seconds": 1.127,
+      "text": "The on-call rota changes every Monday at 10:00 [1]."
+    },
+    {
+      "id": "parrot",
+      "noAnswer": true,
+      "passages": 5,
+      "cited": [],
+      "locations": [],
+      "citedRight": null,
+      "placeRight": null,
+      "markersValid": true,
+      "outOfScope": false,
+      "answered": null,
+      "rejected": false,
+      "abstained": true,
+      "seconds": 1.531,
+      "text": "The user's files do not cover information about what parrots eat. This information comes from general knowledge, not the provided documents."
+    },
+    {
+      "id": "kubernetes-hpa",
+      "noAnswer": true,
+      "passages": 4,
+      "cited": [],
+      "locations": [],
+      "citedRight": null,
+      "placeRight": null,
+      "markersValid": true,
+      "outOfScope": false,
+      "answered": null,
+      "rejected": false,
+      "abstained": true,
+      "seconds": 18.279,
+      "text": "The user's files do not cover the configuration of the Kubernetes horizontal pod autoscaler. However, I can provide general information on how to configure it.\n\nTo configure the Kubernetes Horizontal Pod Autoscaler (HPA), you typically define a YAML manifest that specifies the following:\n\n- **API Version**: `autoscaling/v1` or `autoscaling/v2beta2` (depending on the Kubernetes version).\n- **Kind**: `HorizontalPodAutoscaler`.\n- **Metadata**: Name and namespace.\n- **Spec**: \n  - `scaleTargetRef`: The reference to the target resource (e.g., deployment).\n  - `minReplicas`: Minimum number of pods to keep running.\n  - `maxReplicas`: Maximum number of pods to scale to.\n  - `metrics`: Metrics to observe, such as CPU utilization.\n  - `targetCPUUtilizationPercentage`: Target CPU utilization percentage.\n\nHere is an example YAML configuration for HPA:\n\n```yaml\napiVersion: autoscaling/v2beta2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: example-hpa\n  namespace: default\nspec:\n  scaleTargetRef:\n    apiVersion: apps/v1\n    kind: Deployment\n    name: example-deployment\n  minReplicas: 1\n  maxReplicas: 10\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n        targetAverageUtilization: 50\n```\n\nYou can apply this configuration using `kubectl`:\n\n```sh\nkubectl apply -f hpa.yaml\n```\n\nFor more detailed configurations and options, you can refer to the Kubernetes documentation."
+    }
+  ]
+}

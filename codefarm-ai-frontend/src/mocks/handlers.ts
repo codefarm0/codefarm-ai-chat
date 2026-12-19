@@ -84,6 +84,12 @@ const PROBLEM_TITLES: Partial<Record<ErrorCode, string>> = {
   UNSUPPORTED_FILE_TYPE: 'File type not supported',
 }
 
+/** As the server checks it: relative, inside the folder, up to 255 characters. */
+function validPath(path: string): boolean {
+  const clean = path.replaceAll('\\', '/').trim()
+  return clean.length > 0 && clean.length <= 255 && !clean.startsWith('/') && !clean.endsWith('/') && clean.split('/').every((p) => p.trim() !== '' && p !== '.' && p !== '..')
+}
+
 export function problem(status: number, code: ErrorCode, detail?: string) {
   return HttpResponse.json(
     {
@@ -943,6 +949,8 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         const file = form.get('file')
         const projectId = (form.get('projectId') as string | null) || null
         const forChat = form.get('forChat') === 'true'
+        const path = (form.get('path') as string | null) || null
+        if (path !== null && !forChat && !validPath(path)) return problem(400, 'VALIDATION_FAILED', `The path inside the folder isn’t valid: ${path}`)
         if (forChat && projectId) return problem(400, 'VALIDATION_FAILED', 'A file belongs to a chat or a project, not both.')
         if (!(file instanceof File)) return problem(400, 'VALIDATION_FAILED', 'Choose a file to upload.')
         if (projectId && !db.projects.has(projectId)) return problem(400, 'VALIDATION_FAILED', 'That project doesn’t exist.')
@@ -951,7 +959,8 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         const mimeType = detectType(file.name, new Uint8Array(await file.slice(0, 1024).arrayBuffer()))
         if (!mimeType) return problem(415, 'UNSUPPORTED_FILE_TYPE', 'Use a PDF, Markdown or text file.')
         const scope = forChat ? 'chat' : projectId ? 'project' : 'library'
-        if (!forChat && [...db.documents.values()].some((d) => d.scope === scope && d.projectId === projectId && d.fileName === file.name)) {
+        const fileName = path !== null && !forChat ? path.replaceAll('\\', '/').trim() : file.name
+        if (!forChat && [...db.documents.values()].some((d) => d.scope === scope && d.projectId === projectId && d.fileName === fileName)) {
           return problem(409, 'CONFLICT', 'A file with this name is already here. Delete it first to replace it.')
         }
         const at = new Date().toISOString()
@@ -960,7 +969,7 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
           scope,
           projectId,
           conversationId: null,
-          fileName: file.name,
+          fileName,
           mimeType,
           sizeBytes: file.size,
           status: 'processing',

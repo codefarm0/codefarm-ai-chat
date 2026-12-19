@@ -383,11 +383,12 @@ A finished job is deleted. `attempts` tells two runs of one job apart, so no `lo
 ```text
 projects   id, user_id, name, instructions, created_at, updated_at
 
-documents  id, user_id, scope (chat | project | library), project_id?,
-           conversation_id?, file_name, mime_type, size_bytes, storage_key,
+documents  id, user_id, for_chat, project_id?, conversation_id?, in_temporary,
+           file_name, mime_type, size_bytes, storage_key,
            status, stage, run_id, page_count, chunks_total, chunks_done,
            error_code, error_detail, created_at, updated_at
-           UNIQUE (user_id, file_name)
+           scope: for_chat → chat, else project_id → project, else library (ADR 025)
+           file_name unique per project or library, checked under a lock
 
 document_chunks  id, user_id, document_id, chunk_index, content, search_vector,
                  page?, heading?
@@ -591,6 +592,14 @@ Question -> ownership and project filter
 - Word search uses the `english` configuration, and rare words count more (ADR 005). Compare it with `simple` in the evaluation of Milestone 7, since stemming can damage identifiers.
 - Add a reranker only if evals show a benefit.
 - Validate citations after generation, and drop any marker that does not match a supplied source.
+
+### In answers (Milestone 7, ADR 025)
+
+- A chat uses its own attachments, its project's files and the library. Another project's files and other chats' attachments are never searched.
+- No search when the chat can use no ready files. Passages of the files sent with the question come first; all passages together take at most a quarter of the window.
+- Passages go into the user's message inside `<documents>` tags, never into the system message. Closing tags inside a file are broken up.
+- A `citation` event is sent the first time a valid marker appears. When the answer ends, markers that match no passage are removed from the saved text, outside code.
+- A folder import sends each Markdown or MDX file with its path in the folder, which becomes its name. MDX imports, exports and component tags are left out; front matter gives only its title.
 
 ---
 
@@ -1333,6 +1342,7 @@ volumes:
 | 021 | One answer at a time, with a short line |
 | 022 | Chat search with Postgres full-text search, by the start of words |
 | 024 | Context engine: weighted token estimates, summaries per branch, truncation signatures |
+| 025 | Grounded answers: scopes from the row, passages as delimited data, citations checked twice |
 
 Each ADR records the context, options considered, decision, consequences, and what would justify revisiting it.
 
@@ -1363,6 +1373,9 @@ Do not ask an agent to generate the whole platform in one pass. Keep `AGENTS.md`
 | Hosted or rented GPU inference, vLLM | A public launch, or local models proving inadequate. Add it as a second `LLMGateway` adapter |
 | Redis | A measured need that Postgres cannot meet |
 | Automatic model routing | Benchmarks showing a clear policy |
+| Word search with `simple` next to `english` (planned for the Milestone 7 eval) | Questions with identifiers that stemming breaks. Needs a second search column |
+| Headings inside a passage, for more precise citation locations | The retrieval eval: the right section was named in 3 of 7 answers |
+| Rewriting a follow-up question before searching | Follow-ups such as "and the second one?" failing in the eval |
 
 ### Open items
 

@@ -22,7 +22,8 @@ enum FileType {
     static Optional<FileType> of(String fileName, byte[] content) {
         FileType type = switch (extension(fileName)) {
             case "pdf" -> PDF;
-            case "md", "markdown" -> MARKDOWN;
+            // MDX is Markdown with components. Its imports and tags are left out when it is read.
+            case "md", "markdown", "mdx" -> MARKDOWN;
             case "txt" -> TEXT;
             default -> null;
         };

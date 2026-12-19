@@ -4,6 +4,7 @@ import in.codefarm.ai.context.AssembledContext;
 import in.codefarm.ai.context.ContextManifest;
 import in.codefarm.ai.context.ContextManifest.Kind;
 import in.codefarm.ai.context.ContextManifest.Layer;
+import in.codefarm.ai.context.Source;
 import in.codefarm.ai.llm.LLMMessage;
 import in.codefarm.ai.llm.LLMMessage.Role;
 import java.util.ArrayList;
@@ -16,10 +17,30 @@ import java.util.Optional;
  * reuse the beginning it has read before.
  *
  * @param customInstructions empty if there are none
+ * @param projectInstructions empty if there are none, or the chat isn't in a project
  * @param earlier the branch before the question, with blank messages where an answer failed
+ * @param sources passages from files, numbered from 1, already cut to their budget
+ * @param passagesFound how many passages the search returned, before they were cut
  */
 record ContextAssembler(
-        TokenBudget budget, TokenCounter counter, String customInstructions, List<LLMMessage> earlier, LLMMessage question) {
+        TokenBudget budget,
+        TokenCounter counter,
+        String customInstructions,
+        String projectInstructions,
+        List<LLMMessage> earlier,
+        LLMMessage question,
+        List<Source> sources,
+        int passagesFound) {
+
+    /** Without files, as before Milestone 7. */
+    ContextAssembler(TokenBudget budget, TokenCounter counter, String customInstructions, List<LLMMessage> earlier, LLMMessage question) {
+        this(budget, counter, customInstructions, "", earlier, question, List.of(), 0);
+    }
+
+    /** The same, with fewer passages. */
+    ContextAssembler withSources(List<Source> fewer) {
+        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, fewer, passagesFound);
+    }
 
     /** @param covered how many messages of {@code earlier} it stands for */
     record Summary(int covered, String text) {}
@@ -69,31 +90,40 @@ record ContextAssembler(
 
     private AssembledContext build(Summary summary, int from) {
         String custom = Prompts.customInstructions(customInstructions);
+        String project = Prompts.projectInstructions(projectInstructions);
         String notes = summary == null ? "" : Prompts.earlierConversation(summary.text());
+        String system = sources.isEmpty() ? Prompts.GENERAL : Prompts.GENERAL + "\n\n" + Prompts.SOURCES;
+        String documents = sources.isEmpty() ? "" : Prompts.documents(sources);
         List<LLMMessage> recent = earlier.subList(from, earlier.size()).stream().filter(m -> !m.text().isBlank()).toList();
 
-        double systemUnits = TokenCounter.UNITS_PER_PROMPT + TokenCounter.UNITS_PER_MESSAGE + TokenCounter.units(Prompts.GENERAL);
+        double systemUnits = TokenCounter.UNITS_PER_PROMPT + TokenCounter.UNITS_PER_MESSAGE + TokenCounter.units(system);
         double customUnits = TokenCounter.units(custom);
+        double projectUnits = TokenCounter.units(project);
+        double documentsUnits = TokenCounter.units(documents);
         double questionUnits = TokenCounter.units(question);
         double recentUnits = recent.stream().mapToDouble(TokenCounter::units).sum();
         double notesUnits = TokenCounter.units(notes);
         List<Layer> layers = List.of(
                 new Layer(Kind.SYSTEM_INSTRUCTIONS, counter.tokens(systemUnits), null, null),
                 new Layer(Kind.CUSTOM_INSTRUCTIONS, counter.tokens(customUnits), custom.isEmpty() ? 0 : 1, null),
+                new Layer(Kind.PROJECT_INSTRUCTIONS, counter.tokens(projectUnits), project.isEmpty() ? 0 : 1, null),
                 new Layer(Kind.CURRENT_REQUEST, counter.tokens(questionUnits), null, null),
                 new Layer(Kind.RECENT_MESSAGES, counter.tokens(recentUnits), recent.size(), written(earlier)),
+                new Layer(Kind.DOCUMENT_PASSAGES, counter.tokens(documentsUnits), sources.size(), passagesFound),
                 new Layer(Kind.SUMMARY, counter.tokens(notesUnits), summary == null ? 0 : written(earlier.subList(0, from)), null));
 
         List<LLMMessage> messages = new ArrayList<>();
         // One system message, because some chat formats have room for only one.
-        messages.add(new LLMMessage(Role.SYSTEM, Prompts.GENERAL + custom + notes));
+        messages.add(new LLMMessage(Role.SYSTEM, system + custom + project + notes));
         messages.addAll(recent);
-        messages.add(question);
+        // Next to the question and apart from the system message, so that a file can't speak for the system.
+        messages.add(documents.isEmpty() ? question : new LLMMessage(Role.USER, documents + question.text()));
         return new AssembledContext(
                 List.copyOf(messages),
                 new ContextManifest(budget.window(), layers.stream().mapToInt(Layer::tokens).sum(), budget.output(), layers),
-                Prompts.GENERAL_VERSION,
-                systemUnits + customUnits + questionUnits + recentUnits + notesUnits);
+                sources.isEmpty() ? Prompts.GENERAL_VERSION : Prompts.GENERAL_VERSION + "+" + Prompts.SOURCES_VERSION,
+                systemUnits + customUnits + projectUnits + documentsUnits + questionUnits + recentUnits + notesUnits,
+                sources);
     }
 
     private static int written(List<LLMMessage> messages) {

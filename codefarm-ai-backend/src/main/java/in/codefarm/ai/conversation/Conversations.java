@@ -58,16 +58,30 @@ public interface Conversations {
     /** @param modelId the model that answered last, so it is probably still in memory */
     record Untitled(String question, String answer, String modelId) {}
 
-    /** @param answering true while an answer is being written */
-    record OpenConversation(UUID id, String defaultModelId, UUID activeLeafMessageId, boolean answering) {}
+    /** The project a chat is in. Empty if it is in none, or gone. */
+    Optional<UUID> projectOf(UUID conversationId);
 
-    /** @param parentMessageId null to continue from the active leaf */
-    record NewTurn(UUID clientMessageId, UUID parentMessageId, String text, String modelId, UUID generationId) {}
+    /**
+     * @param answering true while an answer is being written
+     * @param projectId null if the chat isn't in a project
+     */
+    record OpenConversation(
+            UUID id, String defaultModelId, UUID activeLeafMessageId, boolean answering, boolean temporary, UUID projectId) {}
+
+    /**
+     * @param parentMessageId null to continue from the active leaf
+     * @param attachments the files sent with it, already checked. Ignored for an edit, which keeps the original's.
+     */
+    record NewTurn(
+            UUID clientMessageId, UUID parentMessageId, String text, List<ContentPart.Attachment> attachments, String modelId, UUID generationId) {}
 
     record Turn(UUID userMessageId, UUID assistantMessageId, UUID generationId) {}
 
-    /** @param text without the reasoning. Empty if the answer failed before its first word. */
-    record HistoryMessage(UUID id, UUID conversationId, MessageRole role, String text) {}
+    /**
+     * @param text without the reasoning. Empty if the answer failed before its first word.
+     * @param attachmentIds the files sent with a user's message
+     */
+    record HistoryMessage(UUID id, UUID conversationId, MessageRole role, String text, List<UUID> attachmentIds) {}
 
     /** @param modelId the model that answered last */
     record ActiveBranch(String modelId, List<HistoryMessage> messages) {}

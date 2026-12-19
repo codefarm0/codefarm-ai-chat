@@ -820,10 +820,12 @@ class ChatTest {
         String generation = ask("My secret");
         Browser other = Browser.signedIn(mvc);
         String document = browser.upload("/documents", "secret.txt", "secret".getBytes()).expect(201, "Document").at("$.id");
+        String project = browser.post("/projects", "{\"name\":\"secret\"}").expect(201, "Project").at("$.id");
         Map<String, String> ids = Map.of("{conversationId}", chat, "{generationId}", generation, "{documentId}", document,
+                "{projectId}", project,
                 "{messageId}", thread().at("$.activeLeafMessageId"));
         // Valid for every endpoint, so that none of them stops at the body.
-        String anyBody = "{\"clientMessageId\":\"%s\",\"text\":\"Hi\",\"title\":\"Hi\",\"rating\":\"up\",\"messageId\":\"%s\"}"
+        String anyBody = "{\"clientMessageId\":\"%s\",\"text\":\"Hi\",\"title\":\"Hi\",\"name\":\"Hi\",\"rating\":\"up\",\"messageId\":\"%s\"}"
                 .formatted(UUID.randomUUID(), ids.get("{messageId}"));
         List<String> checked = new ArrayList<>();
         mappings.getHandlerMethods().keySet().forEach(info -> {

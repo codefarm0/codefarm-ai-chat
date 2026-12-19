@@ -1,7 +1,12 @@
 import type { Document, DocumentPassage, DocumentStage } from '@/api/types'
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
-export const ACCEPT = '.pdf,.md,.markdown,.txt'
+export const ACCEPT = '.pdf,.md,.mdx,.markdown,.txt'
+/** The most files one folder import uploads. */
+export const MAX_FOLDER_FILES = 200
+const MARKDOWN = /\.(md|mdx|markdown)$/i
+/** Folders that hold tools, not notes. */
+const SKIPPED_FOLDER = /^(\..*|node_modules)$/
 
 const STAGES: Record<DocumentStage, string> = {
   queued: 'Waiting to start',
@@ -37,10 +42,34 @@ export function summarize(documents: Document[]): string {
 /** Quick checks before uploading. The server checks again, including the content. */
 export function checkFile(file: Pick<File, 'name' | 'size'>): string | null {
   if (/\.(png|jpe?g|gif|webp|heic|svg)$/i.test(file.name)) return 'Images aren’t supported yet. Use a PDF, Markdown or text file.'
-  if (!/\.(pdf|md|markdown|txt)$/i.test(file.name)) return 'Use a PDF, Markdown or text file.'
+  if (!/\.(pdf|md|mdx|markdown|txt)$/i.test(file.name)) return 'Use a PDF, Markdown or text file.'
   if (file.size === 0) return 'This file is empty.'
   if (file.size > MAX_FILE_BYTES) return 'Files can be up to 25 MB.'
   return null
+}
+
+export interface FolderFile {
+  file: File
+  /** Where it is inside the chosen folder, for example `kafka/consumers.md`. Becomes its name. */
+  path: string
+}
+
+/**
+ * The Markdown files of a chosen folder, with their paths inside it. Hidden folders and
+ * node_modules are left out, and so is everything past the limit.
+ */
+export function folderFiles(files: Pick<File, 'name' | 'webkitRelativePath'>[]): { picked: FolderFile[]; skipped: number } {
+  const markdown = files
+    .map((file) => {
+      const parts = (file.webkitRelativePath || file.name).split('/')
+      // The first part is the chosen folder itself.
+      const inside = parts.length > 1 ? parts.slice(1) : parts
+      return { file: file as File, path: inside.join('/'), folders: inside.slice(0, -1) }
+    })
+    .filter((f) => MARKDOWN.test(f.path) && !f.folders.some((folder) => SKIPPED_FOLDER.test(folder)) && f.path.length <= 255)
+    .sort((a, b) => a.path.localeCompare(b.path))
+  const picked = markdown.slice(0, MAX_FOLDER_FILES).map(({ file, path }) => ({ file, path }))
+  return { picked, skipped: files.length - picked.length }
 }
 
 /** What changed between two polls, for screen readers. Only files that just finished. */

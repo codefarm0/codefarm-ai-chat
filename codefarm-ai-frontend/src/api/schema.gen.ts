@@ -573,8 +573,8 @@ export interface paths {
         put?: never;
         /**
          * Upload one file and queue it for processing
-         * @description PDF, Markdown or plain text, up to 25 MB. The type is checked from the content as well
-         *     as the extension. Returns as soon as the original is stored, with status `processing`.
+         * @description PDF, Markdown (also MDX) or plain text, up to 25 MB. The type is checked from the content
+         *     as well as the extension. Returns as soon as the original is stored, with status `processing`.
          *
          *     To attach a file to a message, upload it with `forChat: true`, wait until it is `ready`,
          *     then send its id in `attachmentIds`. A file that is never sent is deleted after 24 hours.
@@ -1082,6 +1082,12 @@ export interface components {
              * @default false
              */
             forChat?: boolean;
+            /**
+             * @description For a folder import: where the file is inside the folder, for example
+             *     `kafka/consumers.md`. Becomes the file's name, so that files with the same name in
+             *     different subfolders don't collide. Ignored with `forChat`.
+             */
+            path?: string;
         };
         /** @enum {string} */
         MessageRole: "user" | "assistant";

@@ -17,8 +17,10 @@ public record ContextManifest(int contextWindow, int estimatedPromptTokens, int 
     public enum Kind {
         @JsonProperty("system_instructions") SYSTEM_INSTRUCTIONS,
         @JsonProperty("custom_instructions") CUSTOM_INSTRUCTIONS,
+        @JsonProperty("project_instructions") PROJECT_INSTRUCTIONS,
         @JsonProperty("current_request") CURRENT_REQUEST,
         @JsonProperty("recent_messages") RECENT_MESSAGES,
+        @JsonProperty("document_passages") DOCUMENT_PASSAGES,
         @JsonProperty("summary") SUMMARY
     }
 }

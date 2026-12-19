@@ -40,8 +40,8 @@ class ConversationTurns implements Conversations {
                 .findWithLockByIdAndUserId(conversationId, userId)
                 .orElseThrow(ConversationService::notFound);
         Leaf leaf = list.find(userId, conversationId).leaf();
-        return new OpenConversation(
-                c.id(), c.defaultModelId(), c.activeLeafMessageId(), leaf != null && leaf.activeGenerationId() != null);
+        return new OpenConversation(c.id(), c.defaultModelId(), c.activeLeafMessageId(),
+                leaf != null && leaf.activeGenerationId() != null, c.temporary(), c.projectId());
     }
 
     @Override
@@ -65,7 +65,7 @@ class ConversationTurns implements Conversations {
         if (turn.parentMessageId() != null && !messages.isAnswerIn(conversation.id(), parent)) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "A message can only follow an answer in the same chat.");
         }
-        return insertTurn(conversation, parent, turn);
+        return insertTurn(conversation, parent, turn, turn.attachments());
     }
 
     @Override
@@ -73,18 +73,25 @@ class ConversationTurns implements Conversations {
     public Turn addTurnBeside(OpenConversation conversation, UUID questionId, NewTurn turn) {
         MessageParent parent = messages.findParentOfQuestion(questionId).orElseThrow(() ->
                 new ApiException(ErrorCode.VALIDATION_FAILED, "Only your own messages can be edited."));
-        return insertTurn(conversation, parent.id(), turn);
+        // An edit changes the words. The files stay.
+        List<ContentPart.Attachment> files = messages.threadTo(questionId).getLast().message().content().stream()
+                .filter(ContentPart.Attachment.class::isInstance)
+                .map(ContentPart.Attachment.class::cast)
+                .toList();
+        return insertTurn(conversation, parent.id(), turn, files);
     }
 
     /** @param parent null for the first message of a chat */
-    private Turn insertTurn(OpenConversation conversation, UUID parent, NewTurn turn) {
+    private Turn insertTurn(OpenConversation conversation, UUID parent, NewTurn turn, List<ContentPart.Attachment> files) {
+        List<ContentPart> content = new java.util.ArrayList<>(files);
+        content.add(new ContentPart.Text(turn.text()));
         UUID question = messages.insert(new MessageEntity(
                 null,
                 conversation.id(),
                 parent,
                 turn.clientMessageId(),
                 MessageRole.USER,
-                List.of(new ContentPart.Text(turn.text())),
+                List.copyOf(content),
                 MessageStatus.COMPLETE,
                 null,
                 null,
@@ -126,9 +133,14 @@ class ConversationTurns implements Conversations {
     @Override
     public List<HistoryMessage> history(UUID messageId) {
         return messages.threadTo(messageId).stream()
-                .map(row -> new HistoryMessage(
-                        row.message().id(), row.message().conversationId(), row.message().role(), ContentPart.plainText(row.message().content())))
+                .map(row -> new HistoryMessage(row.message().id(), row.message().conversationId(), row.message().role(),
+                        ContentPart.plainText(row.message().content()), ContentPart.attachmentIds(row.message().content())))
                 .toList();
+    }
+
+    @Override
+    public Optional<UUID> projectOf(UUID conversationId) {
+        return conversations.findProjectId(conversationId);
     }
 
     @Override
