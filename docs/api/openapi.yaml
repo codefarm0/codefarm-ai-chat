@@ -1367,7 +1367,10 @@ components:
           description: A memory can't become a suggestion again
     ToolName:
       type: string
-      enum: [web_search, read_page, document_search, save_note]
+      description: |
+        Built-in tools. `save_note` always asks the user first. `web_search` and `read_page`
+        arrive in Milestone 9; until then they are accepted in an assistant's list but never offered.
+      enum: [calculator, current_time, model_info, document_search, save_note, web_search, read_page]
     Assistant:
       type: object
       description: |

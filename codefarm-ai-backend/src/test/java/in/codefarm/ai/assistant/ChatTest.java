@@ -823,6 +823,8 @@ class ChatTest {
         String project = browser.post("/projects", "{\"name\":\"secret\"}").expect(201, "Project").at("$.id");
         Map<String, String> ids = Map.of("{conversationId}", chat, "{generationId}", generation, "{documentId}", document,
                 "{projectId}", project,
+                // Another user's call, or none: the answer must be the same.
+                "{executionId}", UUID.randomUUID().toString(),
                 "{messageId}", thread().at("$.activeLeafMessageId"));
         // Valid for every endpoint, so that none of them stops at the body.
         String anyBody = "{\"clientMessageId\":\"%s\",\"text\":\"Hi\",\"title\":\"Hi\",\"name\":\"Hi\",\"rating\":\"up\",\"messageId\":\"%s\"}"

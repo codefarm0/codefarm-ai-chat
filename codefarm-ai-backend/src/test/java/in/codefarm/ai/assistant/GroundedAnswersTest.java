@@ -161,7 +161,7 @@ class GroundedAnswersTest {
 
         String generation = thread.at("$.messages[1].generationId");
         Browser.Reply g = browser.get("/generations/" + generation).expect(200, "Generation");
-        assertThat(g.<String>at("$.promptVersion")).isEqualTo("system/general@v1+sources@v1");
+        assertThat(g.<String>at("$.promptVersion")).isEqualTo("system/general@v1+sources@v1+tools@v1");
         assertThat(g.<List<Integer>>at("$.contextManifest.layers[?(@.kind=='document_passages')].included")).containsExactly(2);
         assertThat(g.<List<Integer>>at("$.contextManifest.layers[?(@.kind=='project_instructions')].included")).containsExactly(1);
     }

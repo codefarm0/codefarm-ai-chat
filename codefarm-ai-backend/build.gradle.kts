@@ -56,7 +56,8 @@ dependencies {
     testImplementation("org.springframework.modulith:spring-modulith-starter-test")
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
-    testImplementation("com.networknt:json-schema-validator:3.0.9")
+    // Tool arguments are checked against each tool's schema, and tests check responses against the contract.
+    implementation("com.networknt:json-schema-validator:3.0.9")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

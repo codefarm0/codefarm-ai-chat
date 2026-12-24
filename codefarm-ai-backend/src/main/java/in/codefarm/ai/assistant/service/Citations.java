@@ -27,11 +27,21 @@ final class Citations {
     private static final Pattern REMOVABLE = Pattern.compile("[ \\t]*" + MARKER.pattern());
     private static final int SNIPPET_LENGTH = 300;
 
-    private final Map<Integer, Source> sources;
+    private final Map<Integer, Source> sources = new java.util.HashMap<>();
     private final Set<Integer> cited = new HashSet<>();
 
     Citations(List<Source> sources) {
-        this.sources = sources.stream().collect(Collectors.toMap(Source::marker, Function.identity()));
+        add(sources);
+    }
+
+    /** Passages found later, by a tool. */
+    void add(List<Source> more) {
+        more.forEach(s -> sources.put(s.marker(), s));
+    }
+
+    /** The number the next passage gets. */
+    int nextMarker() {
+        return sources.keySet().stream().mapToInt(Integer::intValue).max().orElse(0) + 1;
     }
 
     /** The citations that appeared in the text since the last call, in their order. */

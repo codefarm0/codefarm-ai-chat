@@ -104,6 +104,14 @@ public class GenerationRepository {
                 .update();
     }
 
+    /** While a tool waits for the user, and back. The model is free meanwhile. */
+    public void markWaiting(UUID id, boolean waiting) {
+        jdbc.sql("UPDATE generations SET status = :status WHERE id = :id AND status IN ('RUNNING', 'AWAITING_APPROVAL')")
+                .param("status", waiting ? "AWAITING_APPROVAL" : "RUNNING")
+                .param("id", id)
+                .update();
+    }
+
     /** Ends everything that was active, and returns the answers it belonged to. */
     public List<UUID> interruptActive(String detail) {
         return jdbc.sql("""

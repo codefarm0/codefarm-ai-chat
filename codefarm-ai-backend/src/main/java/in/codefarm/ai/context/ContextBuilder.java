@@ -16,7 +16,13 @@ public interface ContextBuilder {
      *
      * @return empty if it was cancelled, or the chat is gone
      */
-    Optional<AssembledContext> build(UUID userId, UUID conversationId, UUID questionId, Model model, Cancellation cancellation);
+    Optional<AssembledContext> build(
+            UUID userId, UUID conversationId, UUID questionId, Model model, PromptTools tools, Cancellation cancellation);
+
+    /** Without tools. */
+    default Optional<AssembledContext> build(UUID userId, UUID conversationId, UUID questionId, Model model, Cancellation cancellation) {
+        return build(userId, conversationId, questionId, model, PromptTools.NONE, cancellation);
+    }
 
     /**
      * Learns from the model's own token count, and has a summary written in good time.

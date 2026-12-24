@@ -13,7 +13,7 @@
     "e2e:real": "pnpm --filter codefarm-ai-frontend e2e:real",
     "gen:api": "pnpm --filter codefarm-ai-frontend gen:api",
     "check": "pnpm --filter codefarm-ai-frontend check",
-    "dev:hybrid": "VITE_API_REAL=system,auth,chat,settings,documents,projects pnpm --filter codefarm-ai-frontend dev",
+    "dev:hybrid": "VITE_API_REAL=system,auth,chat,settings,documents,projects,tools pnpm --filter codefarm-ai-frontend dev",
     "infra:up": "docker compose --env-file .env -f infrastructure/local/compose.yaml up -d --wait",
     "infra:down": "docker compose --env-file .env -f infrastructure/local/compose.yaml down",
     "infra:check-ollama": "docker compose --env-file .env -f infrastructure/local/compose.yaml run --rm ollama-check",
@@ -21,6 +21,7 @@
     "api:test": "cd codefarm-ai-backend && ./gradlew test",
     "benchmark": "node evals/benchmark.mjs",
     "eval:context": "node evals/context.mjs",
-    "eval:retrieval": "node evals/retrieval.mjs"
+    "eval:retrieval": "node evals/retrieval.mjs",
+    "eval:tools": "node evals/tools.mjs"
   }
 }

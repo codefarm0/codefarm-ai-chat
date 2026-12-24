@@ -916,8 +916,12 @@ export interface components {
              */
             status?: "active" | "disabled";
         };
-        /** @enum {string} */
-        ToolName: "web_search" | "read_page" | "document_search" | "save_note";
+        /**
+         * @description Built-in tools. `save_note` always asks the user first. `web_search` and `read_page`
+         *     arrive in Milestone 9; until then they are accepted in an assistant's list but never offered.
+         * @enum {string}
+         */
+        ToolName: "calculator" | "current_time" | "model_info" | "document_search" | "save_note" | "web_search" | "read_page";
         /**
          * @description A named set of instructions with an optional model and a tool policy. A chat without an
          *     `assistantId` uses the general assistant, which is not in the list.

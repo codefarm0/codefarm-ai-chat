@@ -34,15 +34,32 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | 5 Context engine | Budgets, summaries, context manifest | [Doc](milestones/M5-context-engine.md). 150 backend + 174 web + 140 mock e2e + 46 real e2e tests. ADR 024 |
 | ✅ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | [Doc](milestones/M6-documents-pipeline.md). 180 backend + 176 web + 142 mock e2e + 52 real e2e tests. ADRs 005, 012 |
 | ✅ | 7 Grounded answers and projects | Citations, projects, retrieval evals | [Doc](milestones/M7-grounded-answers-and-projects.md). 197 backend + 181 web + 144 mock e2e + 58 real e2e tests. ADR 025 |
-| ⬜ | 8 Controlled tools | Registry, tool loop, approvals | Next |
-| ⬜ | 9 Web search and MCP | SearXNG, page reader, MCP client | |
+| ✅ | 8 Controlled tools | Registry, tool loop, approvals | [Doc](milestones/M8-controlled-tools.md). 231 backend + 182 web + 144 mock e2e + 64 real e2e tests. ADR 007 |
+| ⬜ | 9 Web search and MCP | SearXNG, page reader, MCP client | Next |
 | ⬜ | 10 Memory | Explicit and suggested memories, under user control | |
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 8 Controlled tools
+## Current milestone: 9 Web search and MCP
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>8 Controlled tools checklist (done)</summary>
+
+- [x] Contract: the tool names; events, approve and reject were already in it
+- [x] Spring AI only carries definitions; the loop is in `GenerationRunner`, 4 rounds with tools and 3 calls a round, then `tool_limit`
+- [x] Unknown tools and arguments that don't fit the schema refused, recorded and explained to the model
+- [x] `tool_executions` records every call, refused ones too; a restart ends pending ones
+- [x] Approval leaves the model's line and joins it again; server-side expiry; atomic approve and reject; edited arguments checked again
+- [x] Cancel interrupts a running tool and a wait for approval
+- [x] Calculator, time, model info, document search (citable), and `save_note`, which asks first
+- [x] Tools counted in the estimate; offered only to models that can use them
+- [x] `tools` real in `pnpm dev:hybrid`
+- [x] `pnpm eval:tools` on two models, eight questions
+- [x] ADR 007; milestone doc `milestones/M8-controlled-tools.md`
+
+</details>
 
 <details>
 <summary>7 Grounded answers and projects checklist (done)</summary>
@@ -288,3 +305,4 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-18 | Milestone 7 done. Chats use their own files, their project's and the library, and cite them. Passages go into the user's message as delimited data, and markers that match no source are removed when the answer is saved (ADR 025) |
 | 2026-12-18 | `pnpm eval:retrieval` on five Codefarm lessons: right file 7 of 7, right section only 3 of 7, because joined short sections keep the heading they share. The planted instruction was ignored, and "parrot" cited nothing |
 | 2026-12-18 | Comparing the `english` and `simple` word search moved to the deferred list: it needs a second search column, and the eval found its identifiers either way |
+| 2026-12-20 | M8 done. Spring AI 2 doesn't run tools in `OllamaChatModel`, so the loop is ours (ADR 007). `pnpm eval:tools`: both models picked the right tool or none 8/8; what went wrong was the passages added to every answer since M7, which leak into unrelated questions |

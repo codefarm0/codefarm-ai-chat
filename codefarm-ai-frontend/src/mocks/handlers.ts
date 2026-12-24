@@ -65,7 +65,7 @@ import { SimulatorEngine } from './simulator/engine'
 import { modelUnavailable, scenarios } from './simulator/scenarios'
 
 const BASE = '*/api/v1'
-const TOOL_NAMES: ToolName[] = ['web_search', 'read_page', 'document_search', 'save_note']
+const TOOL_NAMES: ToolName[] = ['calculator', 'current_time', 'model_info', 'document_search', 'save_note', 'web_search', 'read_page']
 const HEARTBEAT_MS = 15_000
 const RESERVED_OUTPUT_TOKENS = 2048
 

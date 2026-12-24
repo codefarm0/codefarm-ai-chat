@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
+import tools.jackson.databind.JsonNode;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -13,7 +14,8 @@ import java.util.stream.Collectors;
     @JsonSubTypes.Type(value = ContentPart.Text.class, name = "text"),
     @JsonSubTypes.Type(value = ContentPart.Reasoning.class, name = "reasoning"),
     @JsonSubTypes.Type(value = ContentPart.Attachment.class, name = "attachment"),
-    @JsonSubTypes.Type(value = ContentPart.Citation.class, name = "citation")
+    @JsonSubTypes.Type(value = ContentPart.Citation.class, name = "citation"),
+    @JsonSubTypes.Type(value = ContentPart.ToolCall.class, name = "tool_call")
 })
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public sealed interface ContentPart {
@@ -34,6 +36,24 @@ public sealed interface ContentPart {
      */
     record Citation(int marker, String sourceType, String sourceId, String title, String locator, String url, String snippet)
             implements ContentPart {}
+
+    /**
+     * A tool the model asked for, and what became of it.
+     *
+     * @param status as in the contract: requested, awaiting_approval, running, succeeded, failed, rejected or expired
+     */
+    record ToolCall(
+            UUID executionId, String name, JsonNode arguments, String status, String summary, List<ToolResult> results, Integer durationMs)
+            implements ContentPart {
+
+        public ToolCall with(String newStatus, JsonNode newArguments, String newSummary, List<ToolResult> newResults, Integer newDuration) {
+            return new ToolCall(executionId, name, newArguments, newStatus, newSummary, newResults, newDuration);
+        }
+    }
+
+    /** One thing a search tool found, for display. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record ToolResult(String title, String url, UUID documentId, String locator) {}
 
     public static List<UUID> attachmentIds(List<ContentPart> content) {
         return content.stream().filter(Attachment.class::isInstance).map(part -> ((Attachment) part).documentId()).toList();

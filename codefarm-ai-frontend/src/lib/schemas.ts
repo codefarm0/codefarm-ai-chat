@@ -4,7 +4,7 @@
  */
 import { z } from 'zod'
 
-export const TOOL_NAMES = ['web_search', 'read_page', 'document_search', 'save_note'] as const
+export const TOOL_NAMES = ['calculator', 'current_time', 'model_info', 'document_search', 'save_note', 'web_search', 'read_page'] as const
 
 const limit = (max: number) => `Use up to ${max.toLocaleString('en-US')} characters.`
 

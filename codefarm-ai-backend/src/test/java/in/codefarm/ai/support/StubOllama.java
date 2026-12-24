@@ -118,6 +118,12 @@ public class StubOllama implements AutoCloseable {
             }
         }
 
+        /** Ollama's way: the whole call in one line, with the arguments as an object and no id. */
+        public void callTool(String name, Map<String, Object> arguments) throws IOException {
+            line(Map.of("message", Map.of("role", "assistant", "content", "",
+                    "tool_calls", List.of(Map.of("function", Map.of("name", name, "arguments", arguments)))), "done", false));
+        }
+
         public void done(String reason, int promptTokens, int completionTokens) throws IOException {
             line(Map.of("message", Map.of("role", "assistant", "content", ""), "done", true, "done_reason", reason,
                     "prompt_eval_count", promptTokens, "eval_count", completionTokens));

@@ -87,4 +87,23 @@ class DocumentLibrary implements Documents {
             log.info("Deleted {} files that were never sent", deleted);
         }
     }
+
+    @Override
+    public String saveNote(UUID userId, String title, String content) {
+        String name = title.replaceAll("[\\p{Cntrl}/\\\\]", " ").replaceAll("\\s+", " ").strip();
+        if (name.isEmpty() || name.equals(".") || name.equals("..")) {
+            name = "Note";
+        }
+        byte[] bytes = ("# " + title.strip() + "\n\n" + content.strip() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (int n = 1; ; n++) {
+            String path = "notes/" + name + (n == 1 ? "" : " (" + n + ")") + ".md";
+            try {
+                return service.upload(userId, "note.md", path, bytes, null, false).fileName();
+            } catch (in.codefarm.ai.common.ApiException e) {
+                if (e.code() != in.codefarm.ai.common.ErrorCode.CONFLICT || n == 20) {
+                    throw e;
+                }
+            }
+        }
+    }
 }

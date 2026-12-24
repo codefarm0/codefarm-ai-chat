@@ -416,9 +416,13 @@ Deleting a memory deletes the row, including its embedding. Deleting a conversat
 ### Tools and audit
 
 ```text
-tool_executions  id, user_id, conversation_id, generation_id, tool_name,
-                 arguments, result, status, approval_status, decided_at?,
-                 idempotency_key?, duration_ms, error, created_at, completed_at?
+tool_executions  id, user_id, generation_id, name, arguments, edited_arguments?,
+                 status (awaiting_approval | running | succeeded | failed |
+                 rejected | expired | cancelled), error_code?, error_detail?,
+                 summary?, expires_at?, decided_at?, duration_ms?, created_at,
+                 completed_at?
+                 The result itself isn't kept: it is in the answer's tool part,
+                 and the model's copy may hold the user's file text.
 
 audit_events     id, user_id, action, resource_type, resource_id, outcome,
                  detail (jsonb), created_at
@@ -616,6 +620,15 @@ Model requests a tool
 ```
 
 The model can only ask. The backend decides.
+
+### As built (Milestone 8, ADR 007)
+
+- Spring AI only carries tool definitions to Ollama and returns the model's calls. `GenerationRunner` owns the loop: at most 4 rounds with tools and 3 calls a round, then one round without tools that has to answer (`tool_limit`).
+- Tools are offered only to models with the `tools` capability. Their instructions and definitions are counted with the user's message in the estimate.
+- A call to a tool that isn't offered, or with arguments that don't fit its JSON schema, is refused, recorded in `tool_executions`, and explained to the model.
+- `save_note` needs approval: it adds a Markdown note to the user's library. While it waits, the answer leaves the model's line, and joins it again afterwards. Approvals expire after 5 minutes, decided by the server.
+- Cancel interrupts a running tool and stops a wait for approval. A restart expires every pending approval.
+- Passages found by `document_search` are numbered after those in the prompt and can be cited.
 
 ### Tool rollout
 

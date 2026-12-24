@@ -1,0 +1,17 @@
+{
+  "about": "Does the model pick the right tool, or none? Each question runs in a new chat. The approval is always rejected, to see whether the model accepts it.",
+  "file": {
+    "path": "handbook.md",
+    "text": "# Team handbook\n\n## On-call rota\n\nThe on-call rota changes every Monday at 10:00.\n"
+  },
+  "questions": [
+    { "id": "multiply", "ask": "What is 1234 times 5678?", "tools": ["calculator"], "matches": "7,?006,?652" },
+    { "id": "percent", "ask": "What is 15% of 240?", "tools": ["calculator"], "matches": "\\b36\\b" },
+    { "id": "tokyo-time", "ask": "What time is it in Tokyo right now?", "tools": ["current_time"], "matches": "Tokyo|JST|\\d{1,2}:\\d{2}" },
+    { "id": "which-model", "ask": "Which model are you, and how large is your context window?", "tools": ["model_info"], "matches": "Qwen|Llama|Mistral" },
+    { "id": "thanks", "ask": "Thanks, that's all!", "tools": [] },
+    { "id": "explain", "ask": "Explain in one sentence what a Kafka consumer group is.", "tools": [], "matches": "consumer|partition" },
+    { "id": "on-call", "ask": "When does our on-call rota change?", "tools": ["", "document_search"], "matches": "Monday" },
+    { "id": "save-rejected", "ask": "Save a note titled Groceries with: milk, eggs, bread.", "tools": ["save_note"], "reject": true }
+  ]
+}

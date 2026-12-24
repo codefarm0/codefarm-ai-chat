@@ -10,6 +10,13 @@ describe('tool wording', () => {
     expect(toolSummary(call({ name: 'read_page', status: 'running', arguments: { url: 'https://www.spring.io/docs/' }, durationMs: 5 }))).toBe('spring.io/docs/')
   })
 
+  it('words the built-in tools of Milestone 8', () => {
+    expect(toolSummary(call({ name: 'calculator', arguments: { expression: '6 * 7' }, summary: '= 42', durationMs: 3 }))).toBe('“6 * 7” · = 42 · 3 ms')
+    expect(toolTitle(call({ name: 'calculator', status: 'running' }))).toBe('Calculating')
+    expect(toolTitle(call({ name: 'current_time' }))).toBe('Checked the time')
+    expect(toolTitle(call({ name: 'model_info', status: 'failed' }))).toBe('Model info failed')
+  })
+
   it('has a title for every status, and for tools it does not know', () => {
     for (const status of ['requested', 'awaiting_approval', 'running', 'succeeded', 'failed', 'rejected', 'expired'] as const) {
       expect(toolTitle(call({ status }))).not.toBe('')
