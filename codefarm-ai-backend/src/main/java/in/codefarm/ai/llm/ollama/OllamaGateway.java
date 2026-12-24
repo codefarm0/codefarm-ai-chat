@@ -8,11 +8,21 @@ import in.codefarm.ai.llm.LLMEvent;
 import in.codefarm.ai.llm.LLMEvent.ContentDelta;
 import in.codefarm.ai.llm.LLMEvent.Finished;
 import in.codefarm.ai.llm.LLMEvent.ThinkingDelta;
+import in.codefarm.ai.llm.LLMEvent.ToolCallsRequested;
 import in.codefarm.ai.llm.LLMGateway;
 import in.codefarm.ai.llm.LLMMessage;
 import in.codefarm.ai.llm.LLMRequest;
 import in.codefarm.ai.llm.Model;
 import in.codefarm.ai.llm.ModelCapability;
+import in.codefarm.ai.llm.ToolCall;
+import in.codefarm.ai.llm.ToolSpec;
+import java.util.UUID;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.definition.ToolDefinition;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import io.netty.resolver.DefaultAddressResolverGroup;
 import java.io.IOException;
 import java.time.Duration;
@@ -50,6 +60,7 @@ class OllamaGateway implements LLMGateway {
     /** Long enough to join the tokens of a fast model, too short to notice. */
     private static final Duration BATCH_TIME = Duration.ofMillis(40);
     private static final int BATCH_SIZE = 64;
+    private static final JsonMapper JSON = new JsonMapper();
 
     private final ChatModel chat;
     private final Duration silenceTimeout;
@@ -110,14 +121,47 @@ class OllamaGateway implements LLMGateway {
                 options.disableThinking();
             }
         }
+        if (!request.tools().isEmpty()) {
+            options.toolCallbacks(request.tools().stream().map(OllamaGateway::definitionOnly).toList());
+        }
         return new Prompt(request.messages().stream().map(OllamaGateway::toSpringMessage).toList(), options.build());
+    }
+
+    /** Spring AI 2 only passes tools on to the model. Running them is the orchestrator's job, never this one's. */
+    private static ToolCallback definitionOnly(ToolSpec spec) {
+        ToolDefinition definition = ToolDefinition.builder()
+                .name(spec.name())
+                .description(spec.description())
+                .inputSchema(spec.inputSchema())
+                .build();
+        return new ToolCallback() {
+            @Override
+            public ToolDefinition getToolDefinition() {
+                return definition;
+            }
+
+            @Override
+            public String call(String arguments) {
+                throw new IllegalStateException("Tools are run by the orchestrator, not by Spring AI");
+            }
+        };
     }
 
     private static Message toSpringMessage(LLMMessage message) {
         return switch (message.role()) {
             case SYSTEM -> new SystemMessage(message.text());
             case USER -> new UserMessage(message.text());
-            case ASSISTANT -> new AssistantMessage(message.text());
+            case ASSISTANT -> message.toolCalls().isEmpty()
+                    ? new AssistantMessage(message.text())
+                    : AssistantMessage.builder()
+                            .content(message.text())
+                            .toolCalls(message.toolCalls().stream()
+                                    .map(c -> new AssistantMessage.ToolCall(c.id(), "function", c.name(), JSON.writeValueAsString(c.arguments())))
+                                    .toList())
+                            .build();
+            case TOOL -> ToolResponseMessage.builder()
+                    .responses(List.of(new ToolResponseMessage.ToolResponse(message.toolCallId(), message.toolName(), message.text())))
+                    .build();
         };
     }
 
@@ -134,6 +178,9 @@ class OllamaGateway implements LLMGateway {
         if (text != null && !text.isEmpty()) {
             events.add(new ContentDelta(text));
         }
+        if (result.getOutput().hasToolCalls()) {
+            events.add(new ToolCallsRequested(result.getOutput().getToolCalls().stream().map(OllamaGateway::toToolCall).toList()));
+        }
         String reason = result.getMetadata().getFinishReason();
         if (reason != null && !reason.isEmpty()) {
             Usage usage = chunk.getMetadata().getUsage();
@@ -143,6 +190,19 @@ class OllamaGateway implements LLMGateway {
                     usage.getCompletionTokens()));
         }
         return events;
+    }
+
+    /** Ollama gives no ids, so one is made up to pair the call with its result. */
+    private static ToolCall toToolCall(AssistantMessage.ToolCall call) {
+        String id = call.id() == null || call.id().isBlank() ? UUID.randomUUID().toString() : call.id();
+        JsonNode arguments;
+        try {
+            arguments = call.arguments() == null || call.arguments().isBlank() ? JSON.createObjectNode() : JSON.readTree(call.arguments());
+        } catch (JacksonException e) {
+            // Kept as written, so that the check rejects it and the model hears why.
+            arguments = JSON.getNodeFactory().stringNode(call.arguments());
+        }
+        return new ToolCall(id, call.name(), arguments);
     }
 
     private static List<LLMEvent> joinDeltas(List<LLMEvent> batch) {

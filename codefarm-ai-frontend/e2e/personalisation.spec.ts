@@ -257,7 +257,7 @@ test.describe('assistants', () => {
     await expect(form.getByText('Say how the assistant should behave.')).toBeVisible()
     await form.getByLabel('Name').fill('SQL helper')
     await form.getByLabel('Instructions').fill('Explain query plans.')
-    await form.getByLabel('Model').selectOption('deepseek-r1')
+    await form.getByLabel('Model', { exact: true }).selectOption('deepseek-r1')
     await form.getByRole('checkbox', { name: /Web search/ }).check()
     await form.getByRole('button', { name: 'Create assistant' }).click()
 

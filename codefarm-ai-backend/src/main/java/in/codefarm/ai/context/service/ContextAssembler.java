@@ -4,6 +4,7 @@ import in.codefarm.ai.context.AssembledContext;
 import in.codefarm.ai.context.ContextManifest;
 import in.codefarm.ai.context.ContextManifest.Kind;
 import in.codefarm.ai.context.ContextManifest.Layer;
+import in.codefarm.ai.context.PromptTools;
 import in.codefarm.ai.context.Source;
 import in.codefarm.ai.llm.LLMMessage;
 import in.codefarm.ai.llm.LLMMessage.Role;
@@ -21,6 +22,7 @@ import java.util.Optional;
  * @param earlier the branch before the question, with blank messages where an answer failed
  * @param sources passages from files, numbered from 1, already cut to their budget
  * @param passagesFound how many passages the search returned, before they were cut
+ * @param tools offered with the prompt, counted with the question
  */
 record ContextAssembler(
         TokenBudget budget,
@@ -30,16 +32,21 @@ record ContextAssembler(
         List<LLMMessage> earlier,
         LLMMessage question,
         List<Source> sources,
-        int passagesFound) {
+        int passagesFound,
+        PromptTools tools) {
 
-    /** Without files, as before Milestone 7. */
+    /** Without files or tools, as before Milestone 7. */
     ContextAssembler(TokenBudget budget, TokenCounter counter, String customInstructions, List<LLMMessage> earlier, LLMMessage question) {
-        this(budget, counter, customInstructions, "", earlier, question, List.of(), 0);
+        this(budget, counter, customInstructions, "", earlier, question, List.of(), 0, PromptTools.NONE);
     }
 
     /** The same, with fewer passages. */
     ContextAssembler withSources(List<Source> fewer) {
-        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, fewer, passagesFound);
+        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, fewer, passagesFound, tools);
+    }
+
+    ContextAssembler withTools(PromptTools offered) {
+        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, sources, passagesFound, offered);
     }
 
     /** @param covered how many messages of {@code earlier} it stands for */
@@ -92,15 +99,17 @@ record ContextAssembler(
         String custom = Prompts.customInstructions(customInstructions);
         String project = Prompts.projectInstructions(projectInstructions);
         String notes = summary == null ? "" : Prompts.earlierConversation(summary.text());
-        String system = sources.isEmpty() ? Prompts.GENERAL : Prompts.GENERAL + "\n\n" + Prompts.SOURCES;
+        String system = (sources.isEmpty() ? Prompts.GENERAL : Prompts.GENERAL + "\n\n" + Prompts.SOURCES)
+                + (tools.instructions().isEmpty() ? "" : "\n\n" + tools.instructions());
         String documents = sources.isEmpty() ? "" : Prompts.documents(sources);
         List<LLMMessage> recent = earlier.subList(from, earlier.size()).stream().filter(m -> !m.text().isBlank()).toList();
 
-        double systemUnits = TokenCounter.UNITS_PER_PROMPT + TokenCounter.UNITS_PER_MESSAGE + TokenCounter.units(system);
+        double toolUnits = TokenCounter.units(tools.instructions()) + TokenCounter.units(tools.definitions());
+        double systemUnits = TokenCounter.UNITS_PER_PROMPT + TokenCounter.UNITS_PER_MESSAGE + TokenCounter.units(system) - TokenCounter.units(tools.instructions());
         double customUnits = TokenCounter.units(custom);
         double projectUnits = TokenCounter.units(project);
         double documentsUnits = TokenCounter.units(documents);
-        double questionUnits = TokenCounter.units(question);
+        double questionUnits = TokenCounter.units(question) + toolUnits;
         double recentUnits = recent.stream().mapToDouble(TokenCounter::units).sum();
         double notesUnits = TokenCounter.units(notes);
         List<Layer> layers = List.of(
@@ -121,7 +130,8 @@ record ContextAssembler(
         return new AssembledContext(
                 List.copyOf(messages),
                 new ContextManifest(budget.window(), layers.stream().mapToInt(Layer::tokens).sum(), budget.output(), layers),
-                sources.isEmpty() ? Prompts.GENERAL_VERSION : Prompts.GENERAL_VERSION + "+" + Prompts.SOURCES_VERSION,
+                (sources.isEmpty() ? Prompts.GENERAL_VERSION : Prompts.GENERAL_VERSION + "+" + Prompts.SOURCES_VERSION)
+                        + (tools.version() == null ? "" : "+" + tools.version()),
                 systemUnits + customUnits + projectUnits + documentsUnits + questionUnits + recentUnits + notesUnits,
                 sources);
     }

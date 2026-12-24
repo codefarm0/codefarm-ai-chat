@@ -33,7 +33,7 @@ export default defineConfig({
       command: 'pnpm exec vite --port 5174',
       url: WEB,
       reuseExistingServer: false,
-      env: { API_URL: API, VITE_API_MOCK: 'true', VITE_API_REAL: 'system,auth,chat,settings,documents,projects' },
+      env: { API_URL: API, VITE_API_MOCK: 'true', VITE_API_REAL: 'system,auth,chat,settings,documents,projects,tools' },
     },
   ],
 })

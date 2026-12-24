@@ -53,6 +53,7 @@ pnpm api:test       # backend tests; needs Docker, starts its own Postgres and S
 pnpm benchmark      # compares the installed chat models, takes 10 minutes or more
 pnpm eval:context   # does a long chat still know its beginning? real model, needs Docker, about 2 minutes
 CORPUS_DIR=<folder of Markdown lessons> pnpm eval:retrieval   # do answers cite the right file? real model, needs Docker, about 3 minutes
+pnpm eval:tools                                              # do models pick the right tool, or none? real models, needs Docker, about 3 minutes
 ```
 
 ## Change the API

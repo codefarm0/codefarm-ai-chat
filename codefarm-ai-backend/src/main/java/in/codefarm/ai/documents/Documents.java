@@ -24,4 +24,10 @@ public interface Documents {
      * @param onlyDocuments search only these, or null for the whole scope
      */
     List<Passage> retrieve(UUID userId, String question, Scope scope, List<UUID> onlyDocuments, int limit);
+
+    /**
+     * Saves a Markdown note in the user's library, as {@code notes/<title>.md}. A name that is
+     * taken gets a number. Returns the file's name.
+     */
+    String saveNote(UUID userId, String title, String content);
 }

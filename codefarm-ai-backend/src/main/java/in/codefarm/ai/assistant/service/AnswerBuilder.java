@@ -20,6 +20,19 @@ class AnswerBuilder {
         add(text, true);
     }
 
+    /** After the text before it, which it ends. */
+    void addToolCall(ContentPart.ToolCall call) {
+        List<ContentPart> soFar = parts();
+        finished.clear();
+        finished.addAll(soFar);
+        finished.add(call);
+        current.setLength(0);
+    }
+
+    void updateToolCall(java.util.UUID executionId, java.util.function.UnaryOperator<ContentPart.ToolCall> change) {
+        finished.replaceAll(p -> p instanceof ContentPart.ToolCall t && t.executionId().equals(executionId) ? change.apply(t) : p);
+    }
+
     void addCitation(ContentPart.Citation citation) {
         citations.add(citation);
     }

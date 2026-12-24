@@ -4,6 +4,7 @@ import in.codefarm.ai.support.PostgresConfiguration;
 import in.codefarm.ai.support.StubOllama;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.boot.ApplicationRunner;
@@ -67,6 +68,24 @@ public class TestCodefarmAiApplication {
         if (question.startsWith("Write a title")) {
             reply.say("\"A title from the stub\"");
             reply.done("stop", tokens, 6);
+            return;
+        }
+        // Tools, when offered: "calculate" asks for the calculator, "save a note" for a tool that needs approval.
+        JsonNode last = messages.get(messages.size() - 1);
+        if (last.get("role").asString().equals("tool")) {
+            reply.sayWords("The tool said: " + last.get("content").asString() + "\n\nThe answer came from the tool, and these are its last words.",
+                    Duration.ofMillis(20));
+            reply.done("stop", tokens, 20);
+            return;
+        }
+        if (!request.path("tools").isEmpty() && question.contains("calculate")) {
+            reply.callTool("calculator", Map.of("expression", "6 * 7"));
+            reply.done("stop", tokens, 10);
+            return;
+        }
+        if (!request.path("tools").isEmpty() && question.contains("save a note")) {
+            reply.callTool("save_note", Map.of("title", "Stub note", "content", "Written by the stub."));
+            reply.done("stop", tokens, 10);
             return;
         }
         int questions = 0;

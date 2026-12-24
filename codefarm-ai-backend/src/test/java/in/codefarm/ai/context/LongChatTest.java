@@ -83,7 +83,11 @@ class LongChatTest {
     }
 
     private int count(LLMRequest request) {
-        return (int) (tokensPerWord * request.messages().stream().mapToInt(m -> m.text().split("\\s+").length + 5).sum());
+        // Like Ollama, it counts the tools it was offered too.
+        int words = request.messages().stream().mapToInt(m -> m.text().split("\\s+").length + 5).sum()
+                // JSON is about three characters a token.
+                + request.tools().stream().mapToInt(t -> (t.description().length() + t.inputSchema().length()) / 3 + 10).sum();
+        return (int) (tokensPerWord * words);
     }
 
     private static TreeSet<String> facts(LLMRequest request) {
@@ -126,7 +130,7 @@ class LongChatTest {
     private static void assertFits(Browser.Reply generation) {
         assertThat(generation.<String>at("$.status")).isEqualTo("completed");
         assertThat(generation.<String>at("$.truncation")).isEqualTo("none");
-        assertThat(generation.<String>at("$.promptVersion")).isEqualTo("system/general@v1");
+        assertThat(generation.<String>at("$.promptVersion")).isEqualTo("system/general@v1+tools@v1");
         int estimate = generation.at("$.contextManifest.estimatedPromptTokens");
         assertThat(generation.<List<Integer>>at("$.contextManifest.layers[*].tokens").stream().mapToInt(i -> i).sum()).isEqualTo(estimate);
         assertThat(estimate).isLessThanOrEqualTo(16_384 - 2048);

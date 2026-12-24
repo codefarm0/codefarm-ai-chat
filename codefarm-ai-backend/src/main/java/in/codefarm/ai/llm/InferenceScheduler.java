@@ -42,6 +42,21 @@ public class InferenceScheduler {
     }
 
     /**
+     * Back into the line after a pause, for example while a tool waited for the user. Never
+     * refused: this answer was accepted already.
+     */
+    public Ticket rejoin() {
+        Ticket ticket = new Ticket();
+        Cancellation interrupted;
+        synchronized (this) {
+            line.add(ticket);
+            interrupted = background;
+        }
+        cancel(interrupted);
+        return ticket;
+    }
+
+    /**
      * Runs work that nobody is waiting for, if the model is idle. An answer that arrives in the
      * meantime cancels it.
      *

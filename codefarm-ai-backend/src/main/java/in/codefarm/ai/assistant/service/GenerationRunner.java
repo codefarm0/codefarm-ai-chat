@@ -20,7 +20,18 @@ import in.codefarm.ai.llm.InferenceScheduler;
 import in.codefarm.ai.llm.LLMEvent;
 import in.codefarm.ai.llm.LLMGateway;
 import in.codefarm.ai.llm.LLMRequest;
+import in.codefarm.ai.llm.LLMMessage;
 import in.codefarm.ai.llm.Model;
+import in.codefarm.ai.llm.ToolCall;
+import in.codefarm.ai.llm.ToolSpec;
+import in.codefarm.ai.llm.FinishReason;
+import in.codefarm.ai.tools.ToolContext;
+import in.codefarm.ai.tools.ToolDecision;
+import in.codefarm.ai.tools.ToolOutcome;
+import in.codefarm.ai.tools.ToolRequest;
+import in.codefarm.ai.tools.Tools;
+import java.util.ArrayList;
+import tools.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -48,6 +59,10 @@ class GenerationRunner {
     /** How much of an answer a crash can lose. */
     private static final Duration SAVE_INTERVAL = Duration.ofSeconds(1);
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(5);
+    /** Rounds in which the model may ask for tools. After them, it has to answer. */
+    static final int MAX_TOOL_ROUNDS = 4;
+    /** Calls per round. A small model sometimes asks for the same tool many times at once. */
+    static final int MAX_CALLS_PER_ROUND = 3;
 
     record Job(UUID generationId, UUID userId, UUID conversationId, UUID questionId, UUID answerId, Model model) {}
 
@@ -58,6 +73,8 @@ class GenerationRunner {
     private final Conversations conversations;
     private final JobQueue jobs;
     private final TransactionOperations transaction;
+    private final Tools tools;
+    private final InferenceScheduler scheduler;
     private final Map<UUID, Run> active = new ConcurrentHashMap<>();
 
     GenerationRunner(
@@ -67,7 +84,9 @@ class GenerationRunner {
             GenerationRepository generations,
             Conversations conversations,
             JobQueue jobs,
-            TransactionOperations transaction) {
+            TransactionOperations transaction,
+            Tools tools,
+            InferenceScheduler scheduler) {
         this.gateway = gateway;
         this.contexts = contexts;
         this.streams = streams;
@@ -75,6 +94,8 @@ class GenerationRunner {
         this.conversations = conversations;
         this.jobs = jobs;
         this.transaction = transaction;
+        this.tools = tools;
+        this.scheduler = scheduler;
     }
 
     /**
@@ -136,7 +157,8 @@ class GenerationRunner {
 
         private final Job job;
         private final GenerationStream stream;
-        private final InferenceScheduler.Ticket ticket;
+        /** Given back while a tool waits for the user, and taken again after. */
+        private InferenceScheduler.Ticket ticket;
         private final Cancellation cancellation = new Cancellation();
         private volatile boolean shuttingDown;
         private volatile Thread thread;
@@ -148,6 +170,15 @@ class GenerationRunner {
         private Instant firstTokenAt;
         private Instant savedAt;
         private LLMEvent.Finished finished;
+        private List<ToolSpec> offered = List.of();
+        private UUID projectId;
+        /** Of this round: what the model wrote and asked for. */
+        private final StringBuilder roundText = new StringBuilder();
+        private List<ToolCall> requested = List.of();
+        /** The first round's counts are those the estimate is compared with. */
+        private LLMEvent.Finished first;
+        private int completionTokens;
+        private boolean limitReached;
 
         Run(Job job, GenerationStream stream, InferenceScheduler.Ticket ticket) {
             this.job = job;
@@ -156,9 +187,9 @@ class GenerationRunner {
         }
 
         void execute() {
-            try (ticket) {
+            try {
                 if (ticket.awaitTurn(cancellation, this::moved) && assemble() && begin()) {
-                    gateway.stream(new LLMRequest(job.model(), context.messages()), cancellation, this::onEvent);
+                    converse();
                 }
                 if (finished != null) {
                     complete();
@@ -176,8 +207,117 @@ class GenerationRunner {
                 log.error("Generation {} failed", job.generationId(), e);
                 end(GenerationStatus.FAILED, ErrorCode.INTERNAL, "Something went wrong while answering.");
             } finally {
+                ticket.close();
                 active.remove(job.generationId());
             }
+        }
+
+        /**
+         * The tool loop. The model may ask for tools; each call is checked, maybe approved, run, and
+         * its result goes back to the model, until it answers or the rounds are used up. The model
+         * only asks. What runs is decided by {@link Tools}.
+         */
+        private void converse() throws InterruptedException {
+            List<LLMMessage> messages = new ArrayList<>(context.messages());
+            for (int round = 0; ; round++) {
+                boolean last = round == MAX_TOOL_ROUNDS;
+                LLMRequest request = new LLMRequest(job.model(), List.copyOf(messages));
+                roundText.setLength(0);
+                requested = List.of();
+                finished = null;
+                gateway.stream(last || offered.isEmpty() ? request : request.withTools(offered), cancellation, this::onEvent);
+                if (finished == null || cancellation.isCancelled()) {
+                    finished = null;
+                    return;
+                }
+                first = first == null ? finished : first;
+                completionTokens += finished.completionTokens();
+                if (requested.isEmpty() || last) {
+                    limitReached = last;
+                    return;
+                }
+                messages.add(LLMMessage.askedFor(roundText.toString(), requested));
+                int n = 0;
+                for (ToolCall call : requested) {
+                    String result = n++ < MAX_CALLS_PER_ROUND
+                            ? handle(call)
+                            : "Not run: at most %d tools at once. Ask again if you still need it.".formatted(MAX_CALLS_PER_ROUND);
+                    if (cancellation.isCancelled()) {
+                        finished = null;
+                        return;
+                    }
+                    messages.add(LLMMessage.toolResult(call, result));
+                }
+            }
+        }
+
+        /** Returns what the model is told. */
+        private String handle(ToolCall call) throws InterruptedException {
+            ToolContext tool = new ToolContext(
+                    job.userId(), job.conversationId(), projectId, job.generationId(), job.model(), citations.nextMarker());
+            ToolRequest r = tools.request(tool, call);
+            answer.addToolCall(new ContentPart.ToolCall(r.executionId(), r.name(), r.arguments(), "requested", null, null, null));
+            stream.publish(GenerationEvent.TOOL_REQUESTED, new EventPayload.ToolCallRequested(r.executionId(), r.name(), r.arguments()));
+            return switch (r.next()) {
+                case REFUSED -> {
+                    toolEnded(r.executionId(), r.name(), "failed", r.reason(), List.of(), 0);
+                    yield r.messageForModel();
+                }
+                case RUN -> runTool(tool, r, r.arguments(), null);
+                case ASK_USER -> askUser(tool, r);
+            };
+        }
+
+        /** The model isn't needed while the user decides, so the next answer in line may use it. */
+        private String askUser(ToolContext tool, ToolRequest r) throws InterruptedException {
+            answer.updateToolCall(r.executionId(), p -> p.with("awaiting_approval", p.arguments(), null, null, null));
+            stream.publish(GenerationEvent.TOOL_APPROVAL_REQUIRED,
+                    new EventPayload.ToolApprovalRequired(r.executionId(), r.name(), r.arguments(), r.reason(), r.expiresAt()));
+            transaction.executeWithoutResult(tx -> {
+                save(MessageStatus.STREAMING);
+                generations.markWaiting(job.generationId(), true);
+            });
+            ticket.close();
+            ToolDecision decision = tools.awaitDecision(r, cancellation);
+            if (decision.kind() == ToolDecision.Kind.CANCELLED) {
+                answer.updateToolCall(r.executionId(), p -> p.with("failed", p.arguments(), "Stopped", null, null));
+                return "";
+            }
+            String result = decision.kind() == ToolDecision.Kind.APPROVED
+                    ? runTool(tool, r, decision.editedArguments() != null ? decision.editedArguments() : r.arguments(), decision.editedArguments())
+                    : declined(r, decision);
+            ticket = scheduler.rejoin();
+            if (!ticket.awaitTurn(cancellation, this::moved)) {
+                return "";
+            }
+            generations.markWaiting(job.generationId(), false);
+            return result;
+        }
+
+        private String declined(ToolRequest r, ToolDecision decision) {
+            toolEnded(r.executionId(), r.name(), decision.kind() == ToolDecision.Kind.REJECTED ? "rejected" : "expired", null, List.of(), 0);
+            return decision.messageForModel();
+        }
+
+        private String runTool(ToolContext tool, ToolRequest r, JsonNode arguments, JsonNode edited) {
+            answer.updateToolCall(r.executionId(), p -> p.with("running", arguments, null, null, null));
+            stream.publish(GenerationEvent.TOOL_STARTED, new EventPayload.ToolCallStarted(r.executionId(), r.name(), edited));
+            ToolOutcome outcome = tools.run(tool, r.executionId(), r.name(), arguments, cancellation);
+            citations.add(outcome.sources());
+            List<ContentPart.ToolResult> results = outcome.results().stream()
+                    .map(i -> new ContentPart.ToolResult(i.title(), i.url(), i.documentId(), i.locator()))
+                    .toList();
+            toolEnded(r.executionId(), r.name(), outcome.status() == ToolOutcome.Status.SUCCEEDED ? "succeeded" : "failed",
+                    outcome.summary(), results, outcome.durationMs());
+            return outcome.messageForModel();
+        }
+
+        private void toolEnded(UUID executionId, String name, String status, String summary, List<ContentPart.ToolResult> results, int durationMs) {
+            List<ContentPart.ToolResult> shown = results.isEmpty() ? null : results;
+            answer.updateToolCall(executionId, p -> p.with(status, p.arguments(), summary, shown, durationMs));
+            stream.publish(GenerationEvent.TOOL_COMPLETED,
+                    new EventPayload.ToolCallCompleted(executionId, name, status, durationMs, summary, shown));
+            save(MessageStatus.STREAMING);
         }
 
         private void moved(int ahead) {
@@ -186,12 +326,15 @@ class GenerationRunner {
 
         /** Only now, because it may need the model. Returns false if it was cancelled or the chat is gone. */
         private boolean assemble() {
-            context = contexts.build(job.userId(), job.conversationId(), job.questionId(), job.model(), cancellation).orElse(null);
+            offered = tools.offeredTo(job.model());
+            context = contexts.build(job.userId(), job.conversationId(), job.questionId(), job.model(), tools.prompt(offered), cancellation)
+                    .orElse(null);
             if (context == null) {
                 cancellation.cancel();
                 return false;
             }
             citations = new Citations(context.sources());
+            projectId = conversations.projectOf(job.conversationId()).orElse(null);
             return true;
         }
 
@@ -218,7 +361,12 @@ class GenerationRunner {
                     answer.addReasoning(text);
                     stream.publish(GenerationEvent.THINKING, new EventPayload.TextDelta(text));
                 }
+                case LLMEvent.ToolCallsRequested(List<ToolCall> calls) -> {
+                    requested = calls;
+                    return;
+                }
                 case LLMEvent.ContentDelta(String text) -> {
+                    roundText.append(text);
                     answer.addText(text);
                     stream.publish(GenerationEvent.CONTENT, new EventPayload.TextDelta(text));
                     // As soon as a marker is complete, so that its chip appears while the answer is written.
@@ -244,6 +392,8 @@ class GenerationRunner {
         }
 
         private void complete() {
+            finished = new LLMEvent.Finished(
+                    limitReached ? FinishReason.TOOL_LIMIT : finished.reason(), first.promptTokens(), completionTokens);
             Instant completedAt = now();
             int estimate = context.manifest().estimatedPromptTokens();
             Truncation truncation = Truncation.of(finished.promptTokens(), context.manifest());

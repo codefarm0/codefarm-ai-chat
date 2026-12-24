@@ -17,6 +17,9 @@ import { toolName } from '../chat/tools'
 import { PageHeader } from '../layout/PageHeader'
 
 const TOOL_HELP: Record<(typeof TOOL_NAMES)[number], string> = {
+  calculator: 'Calculate exactly, instead of guessing.',
+  current_time: 'Tell the date and time.',
+  model_info: 'Say which model is answering.',
   web_search: 'Search the web.',
   read_page: 'Open a web page and read it.',
   document_search: 'Look things up in your files.',

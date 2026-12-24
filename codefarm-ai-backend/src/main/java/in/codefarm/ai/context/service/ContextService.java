@@ -9,6 +9,7 @@ import in.codefarm.ai.context.repository.TokenRatioRepository;
 import in.codefarm.ai.conversation.Conversations;
 import in.codefarm.ai.conversation.Conversations.HistoryMessage;
 import in.codefarm.ai.conversation.MessageRole;
+import in.codefarm.ai.context.PromptTools;
 import in.codefarm.ai.context.Source;
 import in.codefarm.ai.documents.Documents;
 import in.codefarm.ai.documents.Passage;
@@ -82,7 +83,7 @@ class ContextService implements ContextBuilder {
 
     @Override
     public Optional<AssembledContext> build(
-            UUID userId, UUID conversationId, UUID questionId, Model model, Cancellation cancellation) {
+            UUID userId, UUID conversationId, UUID questionId, Model model, PromptTools tools, Cancellation cancellation) {
         List<HistoryMessage> branch = conversations.history(questionId);
         if (branch.isEmpty()) {
             return Optional.empty();
@@ -91,7 +92,7 @@ class ContextService implements ContextBuilder {
         HistoryMessage question = branch.getLast();
         UUID projectId = conversations.projectOf(conversationId).orElse(null);
         ContextAssembler assembler = assembler(
-                userId, model, earlier.stream().map(ContextService::toLLMMessage).toList(), question.text());
+                userId, model, earlier.stream().map(ContextService::toLLMMessage).toList(), question.text()).withTools(tools);
         refuseIfTooLarge(assembler, model);
         assembler = withFiles(assembler, userId, conversationId, projectId, question, cancellation);
         if (cancellation.isCancelled()) {
@@ -138,7 +139,7 @@ class ContextService implements ContextBuilder {
         List<Source> sources = new ArrayList<>();
         double units = 0;
         for (Passage p : found) {
-            Source source = new Source(sources.size() + 1, p.documentId(), p.fileName(), locator(p), p.text());
+            Source source = Source.of(sources.size() + 1, p);
             units += TokenCounter.units(Prompts.documents(List.of(source)));
             if (plain.counter().tokens(units) > plain.budget().passages()) {
                 break;
@@ -146,20 +147,11 @@ class ContextService implements ContextBuilder {
             sources.add(source);
         }
         ContextAssembler assembler = new ContextAssembler(plain.budget(), plain.counter(), plain.customInstructions(), project,
-                plain.earlier(), plain.question(), List.copyOf(sources), found.size());
+                plain.earlier(), plain.question(), List.copyOf(sources), found.size(), plain.tools());
         while (!assembler.questionFits() && !assembler.sources().isEmpty()) {
             assembler = assembler.withSources(assembler.sources().subList(0, assembler.sources().size() - 1));
         }
         return assembler;
-    }
-
-    /** "p. 4", the heading, or both. */
-    private static String locator(Passage p) {
-        String page = p.page() == null ? null : "p. " + p.page();
-        if (page != null && p.heading() != null) {
-            return page + " · " + p.heading();
-        }
-        return page != null ? page : p.heading();
     }
 
     private void summarizeNow(List<HistoryMessage> earlier, Model model, ContextAssembler assembler, Cancellation cancellation) {

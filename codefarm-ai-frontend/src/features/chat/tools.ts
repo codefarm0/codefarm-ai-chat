@@ -10,6 +10,9 @@ interface ToolText {
 }
 
 const TOOLS: Record<string, ToolText> = {
+  calculator: { name: 'Calculator', running: 'Calculating', done: 'Calculated', subject: 'expression' },
+  current_time: { name: 'Time', running: 'Checking the time', done: 'Checked the time', subject: 'timeZone' },
+  model_info: { name: 'Model info', running: 'Looking up the model', done: 'Looked up the model' },
   web_search: { name: 'Web search', running: 'Searching the web', done: 'Searched the web', subject: 'query' },
   read_page: { name: 'Read page', running: 'Reading a page', done: 'Read page', subject: 'url' },
   document_search: { name: 'File search', running: 'Searching your files', done: 'Searched your files', subject: 'query' },

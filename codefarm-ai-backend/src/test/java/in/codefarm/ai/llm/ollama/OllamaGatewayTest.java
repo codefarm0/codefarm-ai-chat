@@ -15,6 +15,8 @@ import in.codefarm.ai.llm.LLMMessage;
 import in.codefarm.ai.llm.LLMRequest;
 import in.codefarm.ai.llm.Model;
 import in.codefarm.ai.llm.ModelCapability;
+import in.codefarm.ai.llm.ToolCall;
+import in.codefarm.ai.llm.ToolSpec;
 import in.codefarm.ai.support.StubOllama;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -77,6 +79,40 @@ class OllamaGatewayTest {
         assertThat(sent.path("think").asBoolean(false)).isFalse();
         assertThat(sent.get("messages").findValuesAsString("content")).containsExactly("One", "Answer", "Two");
         assertThat(sent.get("messages").findValuesAsString("role")).containsExactly("user", "assistant", "user");
+    }
+
+    @Test
+    void toolsAreOffered_callsComeBack_andResultsGoToTheModel() {
+        ollama.script((request, reply) -> {
+            reply.callTool("calculator", java.util.Map.of("expression", "2+2"));
+            reply.done("stop", 40, 8);
+        });
+        ToolSpec calculator = new ToolSpec("calculator", "Calculates.",
+                "{\"type\":\"object\",\"required\":[\"expression\"],\"properties\":{\"expression\":{\"type\":\"string\"}}}");
+        gateway.stream(request(ModelCapability.TOOLS).withTools(List.of(calculator)), new Cancellation(), events::add);
+
+        JsonNode offered = ollama.requests.getFirst().get("tools");
+        assertThat(offered).hasSize(1);
+        assertThat(offered.at("/0/function/name").asString()).isEqualTo("calculator");
+        assertThat(offered.at("/0/function/parameters/required/0").asString()).isEqualTo("expression");
+        ToolCall call = events.stream().filter(LLMEvent.ToolCallsRequested.class::isInstance)
+                .map(e -> ((LLMEvent.ToolCallsRequested) e).calls().getFirst()).findFirst().orElseThrow();
+        assertThat(call.name()).isEqualTo("calculator");
+        assertThat(call.arguments().get("expression").asString()).isEqualTo("2+2");
+        assertThat(call.id()).as("made up, since Ollama gives none").isNotBlank();
+        assertThat(events.getLast()).isInstanceOf(Finished.class);
+
+        // The next round: the call and its result, in Ollama's form.
+        List<LLMMessage> next = new ArrayList<>(request().messages());
+        next.add(LLMMessage.askedFor("", List.of(call)));
+        next.add(LLMMessage.toolResult(call, "2+2 = 4"));
+        gateway.stream(new LLMRequest(request().model(), next), new Cancellation(), events::add);
+        JsonNode messages = ollama.requests.get(1).get("messages");
+        assertThat(messages.findValuesAsString("role")).containsExactly("user", "assistant", "user", "assistant", "tool");
+        assertThat(messages.at("/3/tool_calls/0/function/name").asString()).isEqualTo("calculator");
+        assertThat(messages.at("/3/tool_calls/0/function/arguments/expression").asString()).isEqualTo("2+2");
+        assertThat(messages.at("/4/content").asString()).isEqualTo("2+2 = 4");
+        assertThat(ollama.requests.get(1).path("tools")).as("none offered this time").isEmpty();
     }
 
     @Test
