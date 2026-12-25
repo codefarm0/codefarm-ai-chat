@@ -1,0 +1,21 @@
+# The MCP servers Codefarm AI may use. Copy this file to mcp-servers.yaml (not committed) and
+# restart the API. Only servers listed here are ever started or contacted.
+#
+# Each server's tools reach the model as <server>__<tool>. They go through the same checks,
+# approval and audit as the built-in tools, and their output is treated as untrusted text.
+# Every tool asks the user first, unless it is listed under run-without-asking: list only tools
+# that read and change nothing.
+codefarm:
+  mcp:
+    servers:
+      # A program on this machine, spoken to over stdin and stdout. Needs uv (https://docs.astral.sh/uv/).
+      time:
+        command: uvx
+        args: [mcp-server-time, --local-timezone=Asia/Kolkata]
+        run-without-asking: [get_current_time, convert_time]
+      # Over HTTP (streamable HTTP transport).
+      # notes:
+      #   url: http://localhost:3001/mcp
+      #   tools: [search_notes]          # offer only these; all when left out
+      #   timeout: 30s
+      #   max-result-chars: 6000

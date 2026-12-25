@@ -20,11 +20,17 @@ const TOOLS: Record<string, ToolText> = {
   save_note: { name: 'Save note', running: 'Saving the note', done: 'Saved note', subject: 'title' },
 }
 
-export const toolName = (name: string) => TOOLS[name]?.name ?? name
+/** MCP tools are named server__tool: shown as “tool (server)”. */
+export function toolName(name: string): string {
+  const known = TOOLS[name]?.name
+  if (known) return known
+  const at = name.indexOf('__')
+  return at > 0 ? `${name.slice(at + 2)} (${name.slice(0, at)})` : name
+}
 
 export function toolTitle(part: Pick<ToolCallPart, 'name' | 'status'>): string {
   const text = TOOLS[part.name]
-  const name = text?.name ?? part.name
+  const name = toolName(part.name)
   switch (part.status) {
     case 'requested':
     case 'running':

@@ -37,11 +37,21 @@ test.describe('settings', () => {
     await page.getByRole('menuitem', { name: 'Settings and memory' }).click()
     await expect(page).toHaveURL(/\/settings\/profile$/)
     const sections = page.getByRole('navigation', { name: 'Settings sections' })
-    for (const [name, url] of [['Personalisation', 'personalisation'], ['Models', 'models'], ['Usage', 'usage'], ['Data and export', 'data']] as const) {
+    for (const [name, url] of [['Personalisation', 'personalisation'], ['Models', 'models'], ['Tools', 'tools'], ['Usage', 'usage'], ['Data and export', 'data']] as const) {
       await sections.getByRole('link', { name }).click()
       await expect(page).toHaveURL(new RegExp(`/settings/${url}$`))
       await expect(sections.getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
     }
+  })
+
+  test('tools: built-in ones and MCP servers, and which ask first', async ({ page }) => {
+    await open(page, '/settings/tools', 'Built-in tools')
+    const builtIn = page.getByRole('list', { name: 'Built-in tools' })
+    await expect(builtIn.getByTestId('tool-row')).toHaveCount(7)
+    await expect(builtIn.getByTestId('tool-row').filter({ hasText: 'Save note' })).toContainText('Asks first')
+    await expect(builtIn.getByTestId('tool-row').filter({ hasText: 'Web search' })).toContainText('Runs without asking')
+    const time = page.getByRole('list', { name: 'Tools of time' })
+    await expect(time.getByTestId('tool-row').filter({ hasText: 'convert_time' })).toContainText('Asks first')
   })
 
   test('saves the name, and explains an empty one', async ({ page }) => {

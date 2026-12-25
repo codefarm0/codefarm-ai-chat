@@ -130,7 +130,7 @@ class LongChatTest {
     private static void assertFits(Browser.Reply generation) {
         assertThat(generation.<String>at("$.status")).isEqualTo("completed");
         assertThat(generation.<String>at("$.truncation")).isEqualTo("none");
-        assertThat(generation.<String>at("$.promptVersion")).isEqualTo("system/general@v1+tools@v1");
+        assertThat(generation.<String>at("$.promptVersion")).isEqualTo("system/general@v1+tools@v2");
         int estimate = generation.at("$.contextManifest.estimatedPromptTokens");
         assertThat(generation.<List<Integer>>at("$.contextManifest.layers[*].tokens").stream().mapToInt(i -> i).sum()).isEqualTo(estimate);
         assertThat(estimate).isLessThanOrEqualTo(16_384 - 2048);

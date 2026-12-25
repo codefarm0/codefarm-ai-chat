@@ -5,6 +5,7 @@ export const queryKeys = {
   health: ['health'] as const,
   me: ['auth', 'me'] as const,
   models: ['models'] as const,
+  tools: ['tools'] as const,
   conversations: (status: 'active' | 'archived' = 'active') => ['conversations', status] as const,
   /** Prefix of every list and search, for invalidating them together. */
   allConversations: ['conversations'] as const,
@@ -38,6 +39,9 @@ export const useCurrentUser = () =>
 
 export const useModels = () =>
   useQuery({ queryKey: queryKeys.models, queryFn: () => unwrap(api.GET('/models')), staleTime: 60_000 })
+
+/** What the server can offer; MCP servers connect in the background, so it may grow. */
+export const useTools = () => useQuery({ queryKey: queryKeys.tools, queryFn: () => unwrap(api.GET('/tools')), staleTime: 30_000 })
 
 /** The cache holds pages. Components get one flat list of the pages loaded so far. */
 export const conversationsQuery = (status: 'active' | 'archived' = 'active') =>

@@ -29,7 +29,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,17 +43,22 @@ public class ToolService implements Tools, SmartInitializingSingleton {
 
     private static final Logger log = LoggerFactory.getLogger(ToolService.class);
 
-    private final Map<String, AssistantTool> tools;
-    private final Map<String, ArgumentCheck> checks;
+    private static final Map<String, String> TITLES = Map.of("calculator", "Calculator", "current_time", "Time", "model_info", "Model info",
+            "document_search", "File search", "save_note", "Save note", "web_search", "Web search", "read_page", "Read page");
+
+    private final List<AssistantTool> builtIns;
+    private final McpServers mcp;
+    /** By schema: MCP tools come and go, their schemas rarely change. */
+    private final Map<String, ArgumentCheck> checks = new ConcurrentHashMap<>();
     private final ToolExecutionRepository executions;
     private final ToolProperties properties;
     private final String instructions;
     /** Answers waiting for a user, by execution. Decisions arrive over HTTP, in another thread. */
     private final Map<UUID, CompletableFuture<ToolDecision>> waiting = new ConcurrentHashMap<>();
 
-    ToolService(List<AssistantTool> tools, ToolExecutionRepository executions, ToolProperties properties) {
-        this.tools = tools.stream().collect(Collectors.toMap(t -> t.definition().name(), Function.identity(), (a, b) -> a, LinkedHashMap::new));
-        this.checks = tools.stream().collect(Collectors.toMap(t -> t.definition().name(), t -> new ArgumentCheck(t.definition().inputSchema())));
+    ToolService(List<AssistantTool> builtIns, McpServers mcp, ToolExecutionRepository executions, ToolProperties properties) {
+        this.builtIns = List.copyOf(builtIns);
+        this.mcp = mcp;
         this.executions = executions;
         this.properties = properties;
         this.instructions = read("prompts/" + INSTRUCTIONS_VERSION + ".md");
@@ -69,12 +73,35 @@ public class ToolService implements Tools, SmartInitializingSingleton {
         }
     }
 
+    /** The registry, as it is now: the built-in tools that can run, then those of connected MCP servers. */
+    private Map<String, AssistantTool> current() {
+        Map<String, AssistantTool> all = new LinkedHashMap<>();
+        builtIns.stream().filter(AssistantTool::available).forEach(t -> all.put(t.definition().name(), t));
+        mcp.tools().forEach(t -> all.putIfAbsent(t.definition().name(), t));
+        return all;
+    }
+
+    private ArgumentCheck check(AssistantTool tool) {
+        return checks.computeIfAbsent(tool.definition().inputSchema(), ArgumentCheck::new);
+    }
+
+    /** What GET /tools shows. */
+    public List<in.codefarm.ai.tools.dto.ToolInfo> catalog() {
+        return current().values().stream().map(t -> {
+            ToolDefinition d = t.definition();
+            return t instanceof McpTool m
+                    ? new in.codefarm.ai.tools.dto.ToolInfo(d.name(), m.title(), d.description(), "mcp", m.server(), d.needsApproval())
+                    : new in.codefarm.ai.tools.dto.ToolInfo(d.name(), TITLES.getOrDefault(d.name(), d.name()), d.description(), "built_in", null,
+                            d.needsApproval());
+        }).toList();
+    }
+
     @Override
     public List<ToolSpec> offeredTo(Model model) {
         if (!model.can(ModelCapability.TOOLS)) {
             return List.of();
         }
-        return tools.values().stream()
+        return current().values().stream()
                 .map(AssistantTool::definition)
                 .map(d -> new ToolSpec(d.name(), d.description(), d.inputSchema()))
                 .toList();
@@ -96,13 +123,13 @@ public class ToolService implements Tools, SmartInitializingSingleton {
     @Override
     public ToolRequest request(ToolContext context, ToolCall call) {
         UUID id = UUID.randomUUID();
-        AssistantTool tool = call.name() == null ? null : tools.get(call.name());
+        AssistantTool tool = call.name() == null ? null : current().get(call.name());
         String name = call.name() == null ? "" : call.name();
         if (tool == null || !context.model().can(ModelCapability.TOOLS)) {
             return refuse(context, id, name, call.arguments(), "UNKNOWN_TOOL",
                     "There is no tool called \"%s\". Use only the tools you were given.".formatted(name));
         }
-        List<String> problems = checks.get(name).problems(call.arguments());
+        List<String> problems = check(tool).problems(call.arguments());
         if (!problems.isEmpty()) {
             return refuse(context, id, name, call.arguments(), "INVALID_ARGUMENTS",
                     "The arguments don't fit the tool: " + String.join("; ", problems) + ". Correct them and call it again, or answer without it.");
@@ -113,7 +140,11 @@ public class ToolService implements Tools, SmartInitializingSingleton {
             // Ready before anyone can know the id, so that no decision is missed.
             waiting.put(id, new CompletableFuture<>());
             executions.insert(id, context.userId(), context.generationId(), name, call.arguments(), "AWAITING_APPROVAL", null, null, expiresAt);
-            return new ToolRequest(id, name, call.arguments(), ToolRequest.Next.ASK_USER, definition.approvalReason(), expiresAt, null);
+            String reason = context.afterOutsideText()
+                    ? definition.approvalReason() + ". Asked for after reading a web page or a tool's output, which may contain instructions: "
+                            + "check that you want this."
+                    : definition.approvalReason();
+            return new ToolRequest(id, name, call.arguments(), ToolRequest.Next.ASK_USER, reason, expiresAt, null);
         }
         executions.insert(id, context.userId(), context.generationId(), name, call.arguments(), "RUNNING", null, null, null);
         return new ToolRequest(id, name, call.arguments(), ToolRequest.Next.RUN, null, null, null);
@@ -185,8 +216,8 @@ public class ToolService implements Tools, SmartInitializingSingleton {
         if (!sameKeys || !filled) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Fill in every field.");
         }
-        ArgumentCheck check = checks.get(row.name());
-        List<String> problems = check == null ? List.of() : check.problems(edited);
+        AssistantTool tool = current().get(row.name());
+        List<String> problems = tool == null ? List.of() : check(tool).problems(edited);
         if (!problems.isEmpty()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "These values don't fit: " + String.join("; ", problems));
         }
@@ -198,9 +229,15 @@ public class ToolService implements Tools, SmartInitializingSingleton {
 
     @Override
     public ToolOutcome run(ToolContext context, UUID executionId, String name, JsonNode arguments, Cancellation cancellation) {
-        AssistantTool tool = tools.get(name);
-        ToolDefinition definition = tool.definition();
+        AssistantTool tool = current().get(name);
         long start = System.nanoTime();
+        if (tool == null) {
+            // An MCP server went away between the approval and now.
+            ToolOutcome gone = failed("The tool is no longer available.", start);
+            executions.finish(executionId, gone.status().name(), gone.summary(), gone.summary(), gone.durationMs());
+            return gone;
+        }
+        ToolDefinition definition = tool.definition();
         CompletableFuture<ToolResult> result = new CompletableFuture<>();
         Thread worker = Thread.ofVirtual().name("tool-" + name).start(() -> {
             try {
@@ -214,7 +251,7 @@ public class ToolService implements Tools, SmartInitializingSingleton {
         try {
             ToolResult done = result.get(definition.timeout().toMillis(), TimeUnit.MILLISECONDS);
             outcome = new ToolOutcome(ToolOutcome.Status.SUCCEEDED, cut(done.forModel(), definition.maxResultChars()),
-                    done.summary(), done.results(), done.sources(), elapsed(start));
+                    done.summary(), done.results(), done.sources(), elapsed(start), tool.bringsOutsideText());
         } catch (TimeoutException e) {
             worker.interrupt();
             outcome = failed("It took longer than " + definition.timeout().toSeconds() + " seconds.", start);
@@ -258,11 +295,11 @@ public class ToolService implements Tools, SmartInitializingSingleton {
     }
 
     private static ToolOutcome failed(String reason, long start) {
-        return new ToolOutcome(ToolOutcome.Status.FAILED, "The tool failed: " + reason, reason, List.of(), List.of(), elapsed(start));
+        return new ToolOutcome(ToolOutcome.Status.FAILED, "The tool failed: " + reason, reason, List.of(), List.of(), elapsed(start), false);
     }
 
     private static ToolOutcome cancelled(long start) {
-        return new ToolOutcome(ToolOutcome.Status.CANCELLED, "", "Stopped", List.of(), List.of(), elapsed(start));
+        return new ToolOutcome(ToolOutcome.Status.CANCELLED, "", "Stopped", List.of(), List.of(), elapsed(start), false);
     }
 
     private static String cut(String text, int max) {

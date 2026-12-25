@@ -74,6 +74,7 @@ export type ContextLayer = S['ContextLayer']
 export type ContextLayerKind = S['ContextLayerKind']
 export type Model = S['Model']
 export type ToolExecutionStatus = S['ToolExecutionStatus']
+export type ToolInfo = S['ToolInfo']
 export type ApproveToolRequest = S['ApproveToolRequest']
 
 /** Event name → payload type, straight from the contract. */

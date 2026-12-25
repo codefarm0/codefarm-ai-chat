@@ -35,14 +35,30 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | 6 Documents pipeline | Upload, extraction, embeddings, hybrid search | [Doc](milestones/M6-documents-pipeline.md). 180 backend + 176 web + 142 mock e2e + 52 real e2e tests. ADRs 005, 012 |
 | ✅ | 7 Grounded answers and projects | Citations, projects, retrieval evals | [Doc](milestones/M7-grounded-answers-and-projects.md). 197 backend + 181 web + 144 mock e2e + 58 real e2e tests. ADR 025 |
 | ✅ | 8 Controlled tools | Registry, tool loop, approvals | [Doc](milestones/M8-controlled-tools.md). 231 backend + 182 web + 144 mock e2e + 64 real e2e tests. ADR 007 |
-| ⬜ | 9 Web search and MCP | SearXNG, page reader, MCP client | Next |
-| ⬜ | 10 Memory | Explicit and suggested memories, under user control | |
+| ✅ | 9 Web search and MCP | SearXNG, page reader, MCP client | [Doc](milestones/M9-web-search-and-mcp.md). 278 backend + 182 web + 146 mock e2e + 72 real e2e tests. ADR 026 |
+| ⬜ | 10 Memory | Explicit and suggested memories, under user control | Next |
 | ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 9 Web search and MCP
+## Current milestone: 10 Memory
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>9 Web search and MCP checklist (done)</summary>
+
+- [x] Contract: `GET /tools` and `ToolInfo`; web citations and tool cards were already in it
+- [x] SearXNG in Compose with JSON on; `web_search` with citable results
+- [x] `read_page`: address check in the resolver, redirects checked again, size, time and type limits, hidden text removed
+- [x] Web sources cited by their address
+- [x] MCP client from `mcp-servers.yaml` only, stdio and streamable HTTP; tools as `server__tool` through the same checks, approval and audit
+- [x] Approvals after outside text say so; a page that asks for a tool can't run it unapproved
+- [x] Settings → Tools; `tools` real in `pnpm dev:hybrid`
+- [x] Stand-in web and MCP server for `pnpm e2e:real` and the eval; tests never start your own servers
+- [x] `pnpm eval:tools` with web, injection and MCP questions
+- [x] ADR 026; milestone doc `milestones/M9-web-search-and-mcp.md`
+
+</details>
 
 <details>
 <summary>8 Controlled tools checklist (done)</summary>
@@ -306,3 +322,4 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-18 | `pnpm eval:retrieval` on five Codefarm lessons: right file 7 of 7, right section only 3 of 7, because joined short sections keep the heading they share. The planted instruction was ignored, and "parrot" cited nothing |
 | 2026-12-18 | Comparing the `english` and `simple` word search moved to the deferred list: it needs a second search column, and the eval found its identifiers either way |
 | 2026-12-20 | M8 done. Spring AI 2 doesn't run tools in `OllamaChatModel`, so the loop is ours (ADR 007). `pnpm eval:tools`: both models picked the right tool or none 8/8; what went wrong was the passages added to every answer since M7, which leak into unrelated questions |
+| 2026-12-24 | M9 done. The page reader checks addresses in its HTTP client's resolver, so DNS rebinding can't get past it (ADR 026). `pnpm eval:tools`: neither model followed a page's hidden instructions, but `llama3.1:8b` got worse with two more tools or one more line of instructions, and answered only "[1]" after the calculator; the M8 prompt and tools brought it back to 8/8 |

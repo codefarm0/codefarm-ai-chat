@@ -630,6 +630,13 @@ The model can only ask. The backend decides.
 - Cancel interrupts a running tool and stops a wait for approval. A restart expires every pending approval.
 - Passages found by `document_search` are numbered after those in the prompt and can be cited.
 
+### As built (Milestone 9, ADR 026)
+
+- `web_search` asks SearXNG, which runs in Compose. `read_page` reads public pages only: the address check is in its HTTP client's resolver, so the checked address is the one connected to. Redirects are checked again.
+- Web results are cited as `web` sources, by their address.
+- MCP servers come only from `mcp-servers.yaml`. Their tools are named `server__tool` and take the same path as built-in tools. They ask first unless listed as read-only there. `GET /tools` and Settings show what is offered.
+- An approval asked for after the answer read a web page or a tool's output says so.
+
 ### Tool rollout
 
 | Stage | Tools |
@@ -1356,6 +1363,7 @@ volumes:
 | 022 | Chat search with Postgres full-text search, by the start of words |
 | 024 | Context engine: weighted token estimates, summaries per branch, truncation signatures |
 | 025 | Grounded answers: scopes from the row, passages as delimited data, citations checked twice |
+| 026 | Web tools behind an address check in the resolver, and MCP servers from a file |
 
 Each ADR records the context, options considered, decision, consequences, and what would justify revisiting it.
 

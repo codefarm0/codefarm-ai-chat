@@ -3,7 +3,9 @@ spring:
     name: codefarm-ai
   config:
     # The repository's .env, whether started from the root (IDE) or from codefarm-ai-backend (Gradle).
-    import: "optional:file:.env[.properties],optional:file:../.env[.properties]"
+    # mcp-servers.yaml lists the MCP servers it may use (see mcp-servers.example.yaml); none without it.
+    # Tests set codefarm.mcp.dir, so that they never start your servers.
+    import: "optional:file:.env[.properties],optional:file:../.env[.properties],optional:file:${codefarm.mcp.dir:.}/mcp-servers.yaml,optional:file:${codefarm.mcp.dir:..}/mcp-servers.yaml"
   threads:
     virtual:
       enabled: true
@@ -50,6 +52,9 @@ codefarm:
     access-key: ${S3_ACCESS_KEY:codefarm}
     secret-key: ${S3_SECRET_KEY:codefarm-local}
     bucket: ${S3_BUCKET:documents}
+  web:
+    # SearXNG from `pnpm infra:up`. Leave it empty to offer no web tools.
+    search-url: http://localhost:${SEARXNG_PORT:8888}
 
 logging:
   pattern:
