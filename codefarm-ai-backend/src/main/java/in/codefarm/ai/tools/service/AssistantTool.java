@@ -8,6 +8,19 @@ interface AssistantTool {
 
     ToolDefinition definition();
 
+    /** Whether it can be offered now: web tools need a search engine, MCP tools their server. */
+    default boolean available() {
+        return true;
+    }
+
+    /**
+     * Whether its results come from outside: a web page or another program. A tool that asks the
+     * user afterwards says so, because such text may carry instructions for the model.
+     */
+    default boolean bringsOutsideText() {
+        return false;
+    }
+
     /**
      * Runs in its own thread, which is interrupted when the answer is stopped or the time is up.
      *

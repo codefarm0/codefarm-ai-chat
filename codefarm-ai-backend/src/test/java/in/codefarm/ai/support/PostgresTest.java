@@ -11,7 +11,12 @@ import org.springframework.context.annotation.Import;
 /** The whole application on a real Postgres with pgvector, migrated by Flyway. Background jobs run only when a test asks for it. */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@SpringBootTest(properties = "codefarm.jobs.enabled=false")
+@SpringBootTest(properties = {
+    "codefarm.jobs.enabled=false",
+    // No web search, unless a test brings its own; and never the developer's MCP servers.
+    "codefarm.web.search-url=",
+    "codefarm.mcp.dir=/nonexistent"
+})
 @AutoConfigureMockMvc
 @Import(PostgresConfiguration.class)
 public @interface PostgresTest {}

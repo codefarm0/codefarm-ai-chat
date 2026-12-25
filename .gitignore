@@ -19,3 +19,6 @@ codefarm-ai-frontend/blob-report/
 # Java (Phase C)
 build/
 .gradle/
+
+# Your own MCP servers (see mcp-servers.example.yaml)
+mcp-servers.yaml

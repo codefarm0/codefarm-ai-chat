@@ -58,6 +58,10 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     // Tool arguments are checked against each tool's schema, and tests check responses against the contract.
     implementation("com.networknt:json-schema-validator:3.0.9")
+    // Web pages to text, for the page reader.
+    implementation("org.jsoup:jsoup:1.22.1")
+    // MCP client: the protocol SDK, versioned by Spring AI's BOM. The tool loop stays ours (ADR 007).
+    implementation("org.springframework.ai:spring-ai-mcp")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -76,4 +80,9 @@ tasks.test {
 tasks.withType<JavaExec> {
     // Netty loads a native library, and JDK 25 warns about it otherwise.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+// The test sources have a second main class, the MCP server for tests.
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootTestRun") {
+    mainClass = "in.codefarm.ai.TestCodefarmAiApplication"
 }

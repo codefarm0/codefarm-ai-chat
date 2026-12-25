@@ -980,6 +980,23 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
 
+  /tools:
+    get:
+      tags: [tools]
+      operationId: listTools
+      description: |
+        The tools the server can offer: the built-in ones, and those of the MCP servers allowed in
+        its configuration that are connected now. Which of them a model gets depends on the model.
+      responses:
+        '200':
+          description: Built-in tools first, then MCP tools by server
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ToolInfo' }
+        '401': { $ref: '#/components/responses/Problem' }
+
   /tool-executions/{executionId}/approve:
     parameters:
       - $ref: '#/components/parameters/ExecutionId'
@@ -1368,9 +1385,23 @@ components:
     ToolName:
       type: string
       description: |
-        Built-in tools. `save_note` always asks the user first. `web_search` and `read_page`
-        arrive in Milestone 9; until then they are accepted in an assistant's list but never offered.
+        Built-in tools. `save_note` always asks the user first. `web_search` and `read_page` are
+        offered when the server has a search engine. Tools from MCP servers have names of the form
+        `server__tool` and are not listed here.
       enum: [calculator, current_time, model_info, document_search, save_note, web_search, read_page]
+    ToolInfo:
+      type: object
+      required: [name, title, description, source, needsApproval]
+      additionalProperties: false
+      properties:
+        name: { type: string, description: What the model calls it, and the name in tool cards }
+        title: { type: string }
+        description: { type: string }
+        source:
+          type: string
+          enum: [built_in, mcp]
+        server: { type: string, description: The MCP server it comes from }
+        needsApproval: { type: boolean }
     Assistant:
       type: object
       description: |

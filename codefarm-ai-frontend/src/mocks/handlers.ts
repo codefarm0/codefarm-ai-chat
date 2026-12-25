@@ -30,6 +30,7 @@ import type {
   SendMessageAccepted,
   SendMessageRequest,
   SetActiveLeafRequest,
+  ToolInfo,
   ToolName,
   UpdateAssistantRequest,
   UpdateConversationRequest,
@@ -65,6 +66,19 @@ import { SimulatorEngine } from './simulator/engine'
 import { modelUnavailable, scenarios } from './simulator/scenarios'
 
 const BASE = '*/api/v1'
+/** As Spring Boot lists them with SearXNG running and the example MCP server connected. */
+const MOCK_TOOLS: ToolInfo[] = [
+  { name: 'calculator', title: 'Calculator', description: 'Calculates exactly.', source: 'built_in', needsApproval: false },
+  { name: 'current_time', title: 'Time', description: 'Tells the date and time.', source: 'built_in', needsApproval: false },
+  { name: 'document_search', title: 'File search', description: "Searches the user's files.", source: 'built_in', needsApproval: false },
+  { name: 'model_info', title: 'Model info', description: 'Says which model is answering.', source: 'built_in', needsApproval: false },
+  { name: 'read_page', title: 'Read page', description: 'Reads a public web page.', source: 'built_in', needsApproval: false },
+  { name: 'save_note', title: 'Save note', description: 'Adds a note to your files.', source: 'built_in', needsApproval: true },
+  { name: 'web_search', title: 'Web search', description: 'Searches the web.', source: 'built_in', needsApproval: false },
+  { name: 'time__get_current_time', title: 'get_current_time', description: 'From the MCP server "time": Get the current time in a time zone.', source: 'mcp', server: 'time', needsApproval: false },
+  { name: 'time__convert_time', title: 'convert_time', description: 'From the MCP server "time": Convert a time between zones.', source: 'mcp', server: 'time', needsApproval: true },
+]
+
 const TOOL_NAMES: ToolName[] = ['calculator', 'current_time', 'model_info', 'document_search', 'save_note', 'web_search', 'read_page']
 const HEARTBEAT_MS = 15_000
 const RESERVED_OUTPUT_TOKENS = 2048
@@ -525,6 +539,7 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
 
     // ---------- Models ----------
     http.get(`${BASE}/models`, authed(() => HttpResponse.json(db.models))),
+    http.get(`${BASE}/tools`, authed(() => HttpResponse.json(MOCK_TOOLS))),
 
     // ---------- Conversations ----------
     http.get(

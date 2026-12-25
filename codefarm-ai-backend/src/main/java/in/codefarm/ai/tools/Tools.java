@@ -12,7 +12,7 @@ import tools.jackson.databind.JsonNode;
 /** The tool loop's view of the tools. The loop itself belongs to the assistant. */
 public interface Tools {
 
-    String INSTRUCTIONS_VERSION = "tools@v1";
+    String INSTRUCTIONS_VERSION = "tools@v2";
 
     /** What this model may be offered. Empty if it can't use tools. */
     List<ToolSpec> offeredTo(Model model);

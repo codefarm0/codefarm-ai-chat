@@ -9,7 +9,7 @@ A local, ChatGPT-style assistant built for learning: React frontend, Spring Boot
 
 ## Status
 
-Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, settings, conversations with branches, search and export, and streamed answers from Ollama, with summaries once a chat outgrows the model. Uploaded files are read and can be searched; see the [tracker](docs/MILESTONES.md).
+Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, settings, conversations with branches, search and export, and streamed answers from Ollama, with summaries once a chat outgrows the model. Uploaded files are read and can be searched. Models can use tools: a calculator, the time, your files, web search and the page reader, and the tools of MCP servers you allow. See the [tracker](docs/MILESTONES.md).
 
 ## Prerequisites
 
@@ -31,12 +31,14 @@ pnpm dev            # http://localhost:5173, everything mocked
 cp .env.example .env     # once; change the password if you like
 ollama serve             # unless the Ollama app is already running
 ollama pull nomic-embed-text   # once; reads your files for the search
-pnpm infra:up            # Postgres on port 5433, SeaweedFS (file storage) on 8333
+pnpm infra:up            # Postgres on 5433, SeaweedFS (file storage) on 8333, SearXNG (web search) on 8888
 pnpm api:dev             # Spring Boot on http://localhost:8090, leave it running
 pnpm dev:hybrid          # in a second terminal: finished features real, the rest mocked
 ```
 
-Create an account in the app, and your chats are saved in Postgres and your files in SeaweedFS. Answers come from your local Ollama models, use your files and cite them. Projects group chats, files and instructions. Check the server with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops both and keeps their data. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
+Create an account in the app, and your chats are saved in Postgres and your files in SeaweedFS. Answers come from your local Ollama models, use your files and cite them. Projects group chats, files and instructions. Check the server with `curl localhost:8090/api/v1/health`. `pnpm infra:down` stops them and keeps their data.
+
+**Web search** goes through SearXNG on this machine, which asks the search engines; the words of a search leave the machine. Without SearXNG, set `codefarm.web.search-url=` (empty) in `.env` and no web tools are offered. **MCP servers:** copy `mcp-servers.example.yaml` to `mcp-servers.yaml` and restart the API. Only servers listed there are used; Settings → Tools shows their tools. If a port is taken, change it in `.env`. If you change `API_PORT`, also start the web app with `API_URL=http://localhost:<port>`.
 
 Open the mock toolbar (the flask button, bottom right on desktop, top right on phones) to choose what the next answer does: reasoning, tools, approval, dropped connection, server restart, Ollama down, and more.
 
@@ -53,7 +55,8 @@ pnpm api:test       # backend tests; needs Docker, starts its own Postgres and S
 pnpm benchmark      # compares the installed chat models, takes 10 minutes or more
 pnpm eval:context   # does a long chat still know its beginning? real model, needs Docker, about 2 minutes
 CORPUS_DIR=<folder of Markdown lessons> pnpm eval:retrieval   # do answers cite the right file? real model, needs Docker, about 3 minutes
-pnpm eval:tools                                              # do models pick the right tool, or none? real models, needs Docker, about 3 minutes
+pnpm eval:tools                                              # do models pick the right tool, or none? real models, needs Docker, about 5 minutes
+pnpm eval:tools --no-mcp --no-web llama3.1-8b                # the same with fewer tools, to see what each costs
 ```
 
 ## Change the API

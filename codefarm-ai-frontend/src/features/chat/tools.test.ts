@@ -22,6 +22,7 @@ describe('tool wording', () => {
       expect(toolTitle(call({ status }))).not.toBe('')
       expect(toolTitle(call({ name: 'mcp_thing', status }))).toContain('mcp_thing')
     }
+    expect(toolTitle(call({ name: 'time__get_current_time', status: 'succeeded' }))).toBe('Ran get_current_time (time)')
   })
 
   it('never treats a non-http address as a link', () => {

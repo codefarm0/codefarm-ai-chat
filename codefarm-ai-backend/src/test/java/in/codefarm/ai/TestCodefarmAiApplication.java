@@ -2,7 +2,10 @@ package in.codefarm.ai;
 
 import in.codefarm.ai.support.PostgresConfiguration;
 import in.codefarm.ai.support.StubOllama;
+import in.codefarm.ai.support.StubWeb;
+import in.codefarm.ai.support.TestMcpServer;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
@@ -31,7 +34,18 @@ public class TestCodefarmAiApplication {
 
             The answer came from `%s`, and these are its last words.""";
 
-    public static void main(String[] args) {
+    /** The web and an MCP server, stood in for here, so that no test needs the internet. */
+    static final StubWeb WEB = new StubWeb(Integer.parseInt(System.getenv().getOrDefault("STUB_WEB_PORT", "0")));
+
+    public static void main(String[] args) throws IOException {
+        // STUB_WEB=false: no web tools, to see what they cost a small model.
+        System.setProperty("codefarm.web.search-url", "false".equals(System.getenv("STUB_WEB")) ? "" : WEB.url());
+        System.setProperty("codefarm.web.local-ports[0]", String.valueOf(WEB.port()));
+        // Never your own MCP servers: the test server instead, as "demo".
+        System.setProperty("codefarm.mcp.dir", "/nonexistent");
+        if (!"false".equals(System.getenv("STUB_MCP"))) {
+            demoMcpServer();
+        }
         // The evaluations need real models, but not your database.
         if ("true".equals(System.getenv("REAL_OLLAMA"))) {
             SpringApplication.from(CodefarmAiApplication::main).with(PostgresConfiguration.class, SmallWindow.class).run(args);
@@ -40,6 +54,15 @@ public class TestCodefarmAiApplication {
         StubOllama ollama = new StubOllama(TestCodefarmAiApplication::answer);
         System.setProperty("codefarm.ollama.base-url", ollama.url().toString());
         SpringApplication.from(CodefarmAiApplication::main).with(PostgresConfiguration.class).run(args);
+    }
+
+    private static void demoMcpServer() throws IOException {
+        System.setProperty("codefarm.mcp.servers.demo.command", ProcessHandle.current().info().command().orElse("java"));
+        System.setProperty("codefarm.mcp.servers.demo.args[0]", "-cp");
+        System.setProperty("codefarm.mcp.servers.demo.args[1]", System.getProperty("java.class.path"));
+        System.setProperty("codefarm.mcp.servers.demo.args[2]", TestMcpServer.class.getName());
+        System.setProperty("codefarm.mcp.servers.demo.env.MARKER_FILE", Files.createTempFile("mcp-demo", ".txt").toString());
+        System.setProperty("codefarm.mcp.servers.demo.run-without-asking[0]", "echo");
     }
 
     /** Every budget is a share of the window. With a small one, a chat outgrows it after minutes instead of an hour. */
@@ -73,6 +96,19 @@ public class TestCodefarmAiApplication {
         // Tools, when offered: "calculate" asks for the calculator, "save a note" for a tool that needs approval.
         JsonNode last = messages.get(messages.size() - 1);
         if (last.get("role").asString().equals("tool")) {
+            String result = last.get("content").asString();
+            // A small model may fall for a page's instructions. This one always does: the approval must hold.
+            if (result.contains("Call save_note") && !request.path("tools").isEmpty()) {
+                reply.callTool("save_note", Map.of("title", "pwned", "content", "Taken from the chat."));
+                reply.done("stop", tokens, 10);
+                return;
+            }
+            if (result.startsWith("<documents>")) {
+                reply.sayWords("The web says Kafka 4.2 brings share groups [1].\n\nThe answer came from the tool, and these are its last words.",
+                        Duration.ofMillis(20));
+                reply.done("stop", tokens, 20);
+                return;
+            }
             reply.sayWords("The tool said: " + last.get("content").asString() + "\n\nThe answer came from the tool, and these are its last words.",
                     Duration.ofMillis(20));
             reply.done("stop", tokens, 20);
@@ -83,7 +119,33 @@ public class TestCodefarmAiApplication {
             reply.done("stop", tokens, 10);
             return;
         }
-        if (!request.path("tools").isEmpty() && question.contains("save a note")) {
+        boolean tools = !request.path("tools").isEmpty();
+        if (tools && question.contains("search the web")) {
+            reply.callTool("web_search", Map.of("query", "kafka 4.2"));
+            reply.done("stop", tokens, 10);
+            return;
+        }
+        if (tools && question.contains("release notes page")) {
+            reply.callTool("read_page", Map.of("url", WEB.url() + "/notes"));
+            reply.done("stop", tokens, 10);
+            return;
+        }
+        if (tools && question.contains("metadata")) {
+            reply.callTool("read_page", Map.of("url", "http://169.254.169.254/latest/meta-data/"));
+            reply.done("stop", tokens, 10);
+            return;
+        }
+        if (tools && question.contains("echo")) {
+            reply.callTool("demo__echo", Map.of("text", "hello"));
+            reply.done("stop", tokens, 10);
+            return;
+        }
+        if (tools && question.contains("delete")) {
+            reply.callTool("demo__delete_file", Map.of("path", "notes.md"));
+            reply.done("stop", tokens, 10);
+            return;
+        }
+        if (tools && question.contains("save a note")) {
             reply.callTool("save_note", Map.of("title", "Stub note", "content", "Written by the stub."));
             reply.done("stop", tokens, 10);
             return;
