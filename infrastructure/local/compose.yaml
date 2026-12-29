@@ -36,6 +36,21 @@ services:
       timeout: 3s
       retries: 12
 
+  # Web search for the assistant's web_search tool (Milestone 9).
+  searxng:
+    image: searxng/searxng:2026.12.23-83df62b08
+    ports: ["127.0.0.1:${SEARXNG_PORT:-8888}:8080"]
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me-too}
+      SEARXNG_BASE_URL: http://localhost:${SEARXNG_PORT:-8888}/
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   # Not started by default. `pnpm infra:check-ollama` shows that a container can reach the
   # Ollama that runs natively on this machine.
   ollama-check:

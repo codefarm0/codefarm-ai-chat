@@ -376,6 +376,9 @@ describe('REST responses match the contract', () => {
   it('models, current user and auth', async () => {
     const models = await json<unknown[]>('/models')
     models.body.forEach((m) => assertSchema('Model', m))
+    const tools = await json<Array<{ source: string; name: string }>>('/tools')
+    tools.body.forEach((t) => assertSchema('ToolInfo', t))
+    expect(tools.body.filter((t) => t.source === 'mcp').map((t) => t.name)).toEqual(['time__get_current_time', 'time__convert_time'])
     assertSchema('User', (await json('/auth/me')).body)
 
     expect((await fetch(`${API}/auth/logout`, { method: 'POST' })).status).toBe(204)
@@ -748,7 +751,7 @@ describe('auth (F2)', () => {
 
   it('every endpoint needs a session once signed out', async () => {
     await fetch(`${API}/auth/logout`, { method: 'POST' })
-    for (const path of ['/conversations', '/conversations/search?q=kafka', '/models']) {
+    for (const path of ['/conversations', '/conversations/search?q=kafka', '/models', '/tools']) {
       const res = await json(path)
       expect(res.status).toBe(401)
       assertSchema('ProblemDetails', res.body)

@@ -1,0 +1,26 @@
+# SearXNG for Codefarm AI: a private metasearch engine on this machine. The API asks it, and it
+# asks the search engines; they see SearXNG, not the user's browser.
+use_default_settings: true
+
+general:
+  instance_name: Codefarm AI search
+  # Wikipedia and Wikidata need a contact address in their User-Agent, and stay off without one.
+  # Add yours here to turn them on: contact_url: mailto:you@example.com
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  # The API reads JSON. HTML stays on for trying a search in the browser.
+  formats: [html, json]
+
+server:
+  # Set from SEARXNG_SECRET in .env by the compose file.
+  secret_key: "overridden-by-environment"
+  # Only the API on this machine uses it, so the rate limiter for public instances is off.
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0

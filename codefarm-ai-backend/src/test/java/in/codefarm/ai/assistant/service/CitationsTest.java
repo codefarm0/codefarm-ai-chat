@@ -14,8 +14,9 @@ class CitationsTest {
 
     private static Citations given() {
         return new Citations(List.of(
-                new Source(1, KAFKA, "kafka.md", "Static membership", "Set group.instance.id. " + "More words here. ".repeat(40)),
-                new Source(2, UUID.randomUUID(), "book.pdf", "p. 4", "A short passage.")));
+                new Source(1, KAFKA, "kafka.md", "Static membership", null, "Set group.instance.id. " + "More words here. ".repeat(40)),
+                new Source(2, UUID.randomUUID(), "book.pdf", "p. 4", null, "A short passage."),
+                Source.web(3, "KIP-429", "https://cwiki.apache.org/KIP-429", "Incremental rebalancing.")));
     }
 
     @Test
@@ -29,6 +30,13 @@ class CitationsTest {
         assertThat(first).extracting(ContentPart.Citation::sourceId, ContentPart.Citation::title, ContentPart.Citation::locator)
                 .containsExactly(KAFKA.toString(), "kafka.md", "Static membership");
         assertThat(first.snippet()).startsWith("Set group.instance.id.").endsWith("…").hasSizeLessThanOrEqualTo(301);
+    }
+
+    @Test
+    void aWebPageIsCitedByItsAddress() {
+        ContentPart.Citation web = given().newIn("See [3].").getFirst();
+        assertThat(web).extracting(ContentPart.Citation::sourceType, ContentPart.Citation::sourceId, ContentPart.Citation::url, ContentPart.Citation::title)
+                .containsExactly("web", "https://cwiki.apache.org/KIP-429", "https://cwiki.apache.org/KIP-429", "KIP-429");
     }
 
     @Test

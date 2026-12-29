@@ -53,8 +53,10 @@ final class Citations {
                 int marker = Integer.parseInt(m.group(1));
                 Source source = sources.get(marker);
                 if (source != null && cited.add(marker)) {
-                    found.add(new ContentPart.Citation(
-                            marker, "document", source.documentId().toString(), source.fileName(), source.locator(), null, snippet(source.text())));
+                    found.add(source.isWeb()
+                            ? new ContentPart.Citation(marker, "web", source.url(), source.title(), null, source.url(), snippet(source.text()))
+                            : new ContentPart.Citation(marker, "document", source.documentId().toString(), source.title(), source.locator(), null,
+                                    snippet(source.text())));
                 }
             }
             return part;

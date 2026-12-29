@@ -5,12 +5,14 @@ import { DataSection } from './DataSection'
 import { ModelsSection } from './ModelsSection'
 import { PersonalisationSection } from './PersonalisationSection'
 import { ProfileSection } from './ProfileSection'
+import { ToolsSection } from './ToolsSection'
 import { UsageSection } from './UsageSection'
 
 const SECTIONS = [
   { id: 'profile', label: 'Profile', Section: ProfileSection },
   { id: 'personalisation', label: 'Personalisation', Section: PersonalisationSection },
   { id: 'models', label: 'Models', Section: ModelsSection },
+  { id: 'tools', label: 'Tools', Section: ToolsSection },
   { id: 'usage', label: 'Usage', Section: UsageSection },
   { id: 'data', label: 'Data and export', Section: DataSection },
 ]

@@ -19,7 +19,7 @@ export const FEATURES: Record<string, Feature> = {
   account: { paths: ['usage', 'account'], needs: ['auth', 'chat', 'settings'] },
   documents: { paths: ['documents'], needs: ['chat'] },
   projects: { paths: ['projects'], needs: ['chat', 'documents'] },
-  tools: { paths: ['tool-executions'], needs: ['chat'] },
+  tools: { paths: ['tools', 'tool-executions'], needs: ['chat'] },
   memories: { paths: ['memories'], needs: ['chat', 'settings'] },
   assistants: { paths: ['assistants'], needs: ['chat'] },
 }

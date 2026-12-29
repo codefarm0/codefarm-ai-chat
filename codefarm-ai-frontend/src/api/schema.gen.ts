@@ -645,6 +645,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The tools the server can offer: the built-in ones, and those of the MCP servers allowed in
+         *     its configuration that are connected now. Which of them a model gets depends on the model.
+         */
+        get: operations["listTools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tool-executions/{executionId}/approve": {
         parameters: {
             query?: never;
@@ -917,11 +937,23 @@ export interface components {
             status?: "active" | "disabled";
         };
         /**
-         * @description Built-in tools. `save_note` always asks the user first. `web_search` and `read_page`
-         *     arrive in Milestone 9; until then they are accepted in an assistant's list but never offered.
+         * @description Built-in tools. `save_note` always asks the user first. `web_search` and `read_page` are
+         *     offered when the server has a search engine. Tools from MCP servers have names of the form
+         *     `server__tool` and are not listed here.
          * @enum {string}
          */
         ToolName: "calculator" | "current_time" | "model_info" | "document_search" | "save_note" | "web_search" | "read_page";
+        ToolInfo: {
+            /** @description What the model calls it */
+            name: string;
+            title: string;
+            description: string;
+            /** @enum {string} */
+            source: "built_in" | "mcp";
+            /** @description The MCP server it comes from */
+            server?: string;
+            needsApproval: boolean;
+        };
         /**
          * @description A named set of instructions with an optional model and a tool policy. A chat without an
          *     `assistantId` uses the general assistant, which is not in the list.
@@ -2907,6 +2939,27 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+        };
+    };
+    listTools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Built-in tools first, then MCP tools by server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolInfo"][];
+                };
+            };
+            401: components["responses"]["Problem"];
         };
     };
     approveToolExecution: {

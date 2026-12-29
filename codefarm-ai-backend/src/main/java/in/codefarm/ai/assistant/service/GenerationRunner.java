@@ -166,6 +166,8 @@ class GenerationRunner {
         private final AnswerBuilder answer = new AnswerBuilder();
         private AssembledContext context;
         private Citations citations = new Citations(List.of());
+        /** Whether a tool brought text from outside into this answer: later approvals say so. */
+        private boolean outsideText;
         private Instant startedAt;
         private Instant firstTokenAt;
         private Instant savedAt;
@@ -254,7 +256,7 @@ class GenerationRunner {
         /** Returns what the model is told. */
         private String handle(ToolCall call) throws InterruptedException {
             ToolContext tool = new ToolContext(
-                    job.userId(), job.conversationId(), projectId, job.generationId(), job.model(), citations.nextMarker());
+                    job.userId(), job.conversationId(), projectId, job.generationId(), job.model(), citations.nextMarker(), outsideText);
             ToolRequest r = tools.request(tool, call);
             answer.addToolCall(new ContentPart.ToolCall(r.executionId(), r.name(), r.arguments(), "requested", null, null, null));
             stream.publish(GenerationEvent.TOOL_REQUESTED, new EventPayload.ToolCallRequested(r.executionId(), r.name(), r.arguments()));
@@ -303,6 +305,7 @@ class GenerationRunner {
             answer.updateToolCall(r.executionId(), p -> p.with("running", arguments, null, null, null));
             stream.publish(GenerationEvent.TOOL_STARTED, new EventPayload.ToolCallStarted(r.executionId(), r.name(), edited));
             ToolOutcome outcome = tools.run(tool, r.executionId(), r.name(), arguments, cancellation);
+            outsideText |= outcome.outsideText();
             citations.add(outcome.sources());
             List<ContentPart.ToolResult> results = outcome.results().stream()
                     .map(i -> new ContentPart.ToolResult(i.title(), i.url(), i.documentId(), i.locator()))
