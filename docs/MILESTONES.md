@@ -37,12 +37,27 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | 8 Controlled tools | Registry, tool loop, approvals | [Doc](milestones/M8-controlled-tools.md). 231 backend + 182 web + 144 mock e2e + 64 real e2e tests. ADR 007 |
 | ✅ | 9 Web search and MCP | SearXNG, page reader, MCP client | [Doc](milestones/M9-web-search-and-mcp.md). 278 backend + 182 web + 146 mock e2e + 72 real e2e tests. ADR 026 |
 | ✅ | 10 Memory | Explicit and suggested memories, under user control | [Doc](milestones/M10-memory.md). 300 backend + 183 web + 146 mock e2e + 80 real e2e tests. ADR 027 |
-| ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | Next |
-| ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
+| ✅ | 11 Assistants | Tutor, Interview Coach, custom assistants | [Doc](milestones/M11-assistants.md). 314 backend + 188 web + 152 mock e2e + 86 real e2e tests. ADR 028 |
+| ⬜ | 12 Local operations | Tracing, backups, data export and deletion | Next |
 
-## Current milestone: 11 Assistants
+## Current milestone: 12 Local operations
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>11 Assistants checklist (done)</summary>
+
+- [x] `assistants` table with Tutor and Interview Coach as versioned prompt files; chats and answers record their assistant
+- [x] `/assistants`: list, create, read, change and delete your own; built-ins can't be changed; another user's are never found
+- [x] The assistant as a layer of the system prompt, and in `promptVersion`; your own instructions marked as yours
+- [x] Model from the request, then the assistant, then the user; switching assistants keeps the chat's model
+- [x] Tool policy: only allowed tools offered, a call outside it refused with `NOT_ALLOWED` and audited
+- [x] Mermaid drawn in strict mode with text labels and sanitised; broken or long diagrams shown as code with a note
+- [x] `assistants` real in `pnpm dev:hybrid` and `pnpm e2e:real`; the mock reads the server's prompt files
+- [x] `pnpm eval:assistants`: five scenarios, the server's prompts, one model by default
+- [x] ADR 028; milestone doc `milestones/M11-assistants.md`
+
+</details>
 
 <details>
 <summary>10 Memory checklist (done)</summary>
@@ -339,3 +354,4 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-20 | M8 done. Spring AI 2 doesn't run tools in `OllamaChatModel`, so the loop is ours (ADR 007). `pnpm eval:tools`: both models picked the right tool or none 8/8; what went wrong was the passages added to every answer since M7, which leak into unrelated questions |
 | 2026-12-24 | M9 done. The page reader checks addresses in its HTTP client's resolver, so DNS rebinding can't get past it (ADR 026). `pnpm eval:tools`: neither model followed a page's hidden instructions, but `llama3.1:8b` got worse with two more tools or one more line of instructions, and answered only "[1]" after the calculator; the M8 prompt and tools brought it back to 8/8 |
 | 2026-12-29 | M10 done. "Remember that…" is recognised by the server, not the model, so only the user's words save memories (ADR 027). `pnpm eval:memory`: nomic-embed-text puts everything between 0.40 and 0.65; at 0.55, 5 of 9 related memories were found and 3 of 87 unrelated added, and unrelated questions got none. Suggestions: qwen2.5:7b 8/8, llama3.1:8b 5/8, and the server's rules catch two of llama's three mistakes |
+| 2026-12-29 | M11 done. An assistant is a prompt layer after the general prompt, recorded in `promptVersion`, and its tool policy is enforced twice: tools outside it aren't offered, and a call by name is refused and audited (ADR 028). Mermaid is drawn in strict mode and sanitised, and falls back to code. `pnpm eval:assistants`: qwen2.5:7b 5/5, llama3.1:8b 4/5, whose feedback diagram didn't parse |

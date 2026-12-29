@@ -1,5 +1,6 @@
 package in.codefarm.ai.conversation.service;
 
+import in.codefarm.ai.assistants.Assistants;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.conversation.ConversationDeleted;
@@ -51,6 +52,7 @@ public class ConversationService {
     private final ConversationSearchQuery search;
     private final Projects projects;
     private final ApplicationEventPublisher events;
+    private final Assistants assistants;
 
     public ConversationService(
             ConversationRepository conversations,
@@ -60,7 +62,8 @@ public class ConversationService {
             UserPreferences preferences,
             ConversationSearchQuery search,
             Projects projects,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events,
+            Assistants assistants) {
         this.conversations = conversations;
         this.list = list;
         this.messages = messages;
@@ -69,10 +72,15 @@ public class ConversationService {
         this.search = search;
         this.projects = projects;
         this.events = events;
+        this.assistants = assistants;
     }
 
     public ConversationResponse create(UUID userId, CreateConversationRequest request) {
-        Model model = request.modelId() == null ? preferences.modelForNewChats(userId) : models.get(request.modelId());
+        Assistants.Profile assistant = request.assistantId() == null ? null : assistant(userId, request.assistantId());
+        // Picked for this chat, then the assistant's, then the user's default, then the server's (ADR 019).
+        Model model = request.modelId() != null ? models.get(request.modelId())
+                : assistant != null && assistant.defaultModelId() != null ? models.get(assistant.defaultModelId())
+                : preferences.modelForNewChats(userId);
         if (request.projectId() != null) {
             projects.requireOwn(userId, request.projectId());
         }
@@ -88,6 +96,7 @@ public class ConversationService {
                 model.id(),
                 null,
                 request.projectId(),
+                assistant == null ? null : assistant.id(),
                 now,
                 now));
         return get(userId, created.id());
@@ -131,8 +140,10 @@ public class ConversationService {
             projectId = parseId(request.projectId().asString());
             projects.requireOwn(userId, projectId);
         }
+        UUID assistantId = null;
         if (request.assistantId() != null && !request.assistantId().isNull()) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Assistants aren't available yet.");
+            // The model stays: changing who answers shouldn't make Ollama load another one.
+            assistantId = assistant(userId, parseAssistantId(request.assistantId().asString())).id();
         }
         int updated = conversations.update(
                 conversationId,
@@ -141,7 +152,9 @@ public class ConversationService {
                 request.status() == null ? null : request.status().name(),
                 request.defaultModelId() == null ? null : models.get(request.defaultModelId()).id(),
                 request.projectId() != null,
-                projectId);
+                projectId,
+                request.assistantId() != null,
+                assistantId);
         if (updated == 0) {
             throw notFound();
         }
@@ -180,6 +193,19 @@ public class ConversationService {
         conversations.findWithLockByIdAndUserId(conversationId, userId)
                 .filter(c -> c.temporary() && c.updatedAt().isBefore(before))
                 .ifPresent(c -> delete(userId, conversationId));
+    }
+
+    private Assistants.Profile assistant(UUID userId, UUID assistantId) {
+        return assistants.find(userId, assistantId)
+                .orElseThrow(() -> new ApiException(ErrorCode.VALIDATION_FAILED, "That assistant doesn't exist."));
+    }
+
+    private static UUID parseAssistantId(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "That assistant doesn't exist.");
+        }
     }
 
     private static UUID parseId(String value) {
@@ -234,6 +260,7 @@ public class ConversationService {
                 ConversationStatus.valueOf(c.status().name()),
                 c.temporary(),
                 c.projectId(),
+                c.assistantId(),
                 c.defaultModelId(),
                 hasPreview ? row.leaf().text() : null,
                 c.activeLeafMessageId(),

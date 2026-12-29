@@ -76,7 +76,7 @@ public class GenerationService {
                 : new GenerationResponse.Options(g.runtimeModel(), g.numCtx(), g.keepAlive());
         return new GenerationResponse(g.id(), g.conversationId(), g.assistantMessageId(), g.modelId(), g.status(),
                 g.finishReason(), g.errorCode(), g.errorDetail(),
-                g.manifest() == null ? null : json.readValue(g.manifest(), ContextManifest.class), g.promptVersion(), options, g.truncation(), usage,
+                g.manifest() == null ? null : json.readValue(g.manifest(), ContextManifest.class), g.promptVersion(), g.assistantId(), options, g.truncation(), usage,
                 g.queuedAt(), g.startedAt(), g.firstTokenAt(), g.completedAt());
     }
 }

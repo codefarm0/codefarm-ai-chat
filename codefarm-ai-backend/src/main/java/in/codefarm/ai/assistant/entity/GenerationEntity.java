@@ -27,6 +27,7 @@ public record GenerationEntity(
         Truncation truncation,
         String promptVersion,
         String manifest,
+        UUID assistantId,
         Instant queuedAt,
         Instant startedAt,
         Instant firstTokenAt,

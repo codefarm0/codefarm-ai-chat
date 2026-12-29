@@ -156,6 +156,52 @@ export const COACH_ANSWER = `Let's treat this as an interview. I'll play the int
 
 I'll give you feedback at the end on requirements, design, depth and communication.`
 
+export const DIAGRAM_ANSWER = `A URL shortener has three parts:
+
+\`\`\`mermaid
+flowchart LR
+    C[Client] --> A[API]
+    A --> K[Key generator]
+    A --> D[(Database)]
+    A --> R[(Cache)]
+\`\`\`
+
+Reads go to the cache first, and only misses reach the database.`
+
+/** Doesn't parse: an arrow to nowhere. The answer must still show it, as code. */
+export const BROKEN_DIAGRAM_ANSWER = `Here is the flow:
+
+\`\`\`mermaid
+flowchart LR
+    A[Client] -->
+    B[[API
+\`\`\`
+
+The rest of the answer still shows.`
+
+export const COACH_FEEDBACK = `## Requirements
+You asked about scale and read-to-write ratio early. Ask about expiry and custom aliases too.
+
+## Design
+The design you described:
+
+\`\`\`mermaid
+flowchart LR
+    U[User] --> L[Load balancer]
+    L --> S[Shortener service]
+    S --> C[(Cache)]
+    S --> D[(Key value store)]
+\`\`\`
+
+## Depth
+Good on caching. Go deeper on how keys are generated without collisions.
+
+## Communication
+Clear, and you checked in with me. Summarise before moving on.
+
+## Next steps
+Practise a rate limiter next, and time each phase.`
+
 export const MEMORY_SAVED_ANSWER = "Got it, I'll remember that. You can change or delete it under **Settings → Personalisation**."
 export const MEMORY_OFF_ANSWER = "I can't save that, because memory is turned off. You can turn it on under **Settings → Personalisation**."
 export const MEMORY_TEMPORARY_ANSWER = "I can't save that here, because temporary chats never create memories. Ask me again in a normal chat."

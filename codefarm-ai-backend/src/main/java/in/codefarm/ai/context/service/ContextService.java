@@ -1,5 +1,6 @@
 package in.codefarm.ai.context.service;
 
+import in.codefarm.ai.context.AssistantPrompt;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.context.AssembledContext;
@@ -86,8 +87,8 @@ class ContextService implements ContextBuilder {
     }
 
     @Override
-    public Optional<AssembledContext> build(
-            UUID userId, UUID conversationId, UUID questionId, Model model, PromptTools tools, Cancellation cancellation) {
+    public Optional<AssembledContext> build(UUID userId, UUID conversationId, UUID questionId, Model model, PromptTools tools,
+            AssistantPrompt assistant, Cancellation cancellation) {
         List<HistoryMessage> branch = conversations.history(questionId);
         if (branch.isEmpty()) {
             return Optional.empty();
@@ -96,7 +97,7 @@ class ContextService implements ContextBuilder {
         HistoryMessage question = branch.getLast();
         UUID projectId = conversations.projectOf(conversationId).orElse(null);
         ContextAssembler assembler = assembler(
-                userId, model, earlier.stream().map(ContextService::toLLMMessage).toList(), question.text()).withTools(tools);
+                userId, model, earlier.stream().map(ContextService::toLLMMessage).toList(), question.text()).withTools(tools).withAssistant(assistant);
         refuseIfTooLarge(assembler, model);
         assembler = withFiles(assembler, userId, conversationId, projectId, question, cancellation);
         assembler = withMemories(assembler, userId, question.text());
@@ -152,7 +153,7 @@ class ContextService implements ContextBuilder {
             sources.add(source);
         }
         ContextAssembler assembler = new ContextAssembler(plain.budget(), plain.counter(), plain.customInstructions(), project,
-                plain.earlier(), plain.question(), List.copyOf(sources), found.size(), plain.tools(), List.of(), 0);
+                plain.earlier(), plain.question(), List.copyOf(sources), found.size(), plain.tools(), List.of(), 0, plain.assistant());
         while (!assembler.questionFits() && !assembler.sources().isEmpty()) {
             assembler = assembler.withSources(assembler.sources().subList(0, assembler.sources().size() - 1));
         }

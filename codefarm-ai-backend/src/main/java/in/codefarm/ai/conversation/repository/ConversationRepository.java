@@ -56,10 +56,12 @@ public interface ConversationRepository extends Repository<ConversationEntity, U
                 status = coalesce(CAST(:status AS text), status),
                 default_model_id = coalesce(CAST(:modelId AS text), default_model_id),
                 project_id = CASE WHEN :changeProject THEN CAST(:projectId AS uuid) ELSE project_id END,
+                assistant_id = CASE WHEN :changeAssistant THEN CAST(:assistantId AS uuid) ELSE assistant_id END,
                 updated_at = now()
             WHERE id = :id AND user_id = :userId
             """)
-    int update(UUID id, UUID userId, String title, String status, String modelId, boolean changeProject, UUID projectId);
+    int update(UUID id, UUID userId, String title, String status, String modelId, boolean changeProject, UUID projectId,
+            boolean changeAssistant, UUID assistantId);
 
     /** Leaves {@code updated_at} alone, so that the chat doesn't jump to the top of the list. */
     @Modifying

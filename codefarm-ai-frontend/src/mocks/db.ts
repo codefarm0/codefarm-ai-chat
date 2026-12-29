@@ -38,6 +38,9 @@ import {
   PROJECT_INTERVIEW_ID,
   PROJECT_SPRING_ID,
 } from './fixtures'
+// The built-in assistants' instructions are the server's prompts, so the two can't drift apart.
+import COACH_PROMPT from '../../../codefarm-ai-backend/src/main/resources/prompts/interview-coach@v1.md?raw'
+import TUTOR_PROMPT from '../../../codefarm-ai-backend/src/main/resources/prompts/tutor@v1.md?raw'
 
 type StoredMessage = Omit<Message, 'siblings'>
 
@@ -474,7 +477,7 @@ function seedPersonalisation(db: Db) {
     id: ASSISTANT_TUTOR_ID,
     name: 'Tutor',
     description: 'Guides you with hints and questions instead of giving the answer straight away.',
-    instructions: 'Teach by asking. Start with one question that shows what the learner already knows. Give hints in small steps, and give the full answer only when asked twice.',
+    instructions: TUTOR_PROMPT.trim(),
     allowedTools: ['document_search'],
     builtIn: true,
   })
@@ -482,7 +485,7 @@ function seedPersonalisation(db: Db) {
     id: ASSISTANT_COACH_ID,
     name: 'Interview Coach',
     description: 'Runs a system-design or low-level-design interview, then gives structured feedback.',
-    instructions: 'Act as the interviewer. Ask one question at a time, push on trade-offs, and finish with feedback on requirements, design, depth and communication.',
+    instructions: COACH_PROMPT.trim(),
     allowedTools: [],
     builtIn: true,
   })

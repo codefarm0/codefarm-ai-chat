@@ -13,6 +13,9 @@ import {
   COACH_ANSWER,
   MEMORY_OFF_ANSWER,
   MEMORY_SAVED_ANSWER,
+  BROKEN_DIAGRAM_ANSWER,
+  COACH_FEEDBACK,
+  DIAGRAM_ANSWER,
   MEMORY_SECRET_ANSWER,
   MEMORY_TEMPORARY_ANSWER,
   TUTOR_ANSWER,
@@ -101,6 +104,8 @@ const normal: Scenario = (ctx) => {
   const memory = rememberRequest(ctx.requestText)
   if (memory) return rememberScenario(memory)(ctx)
   if (ctx.attachments.length > 0) return attached(ctx)
+  // The coach gives its feedback, with a diagram, when asked for it.
+  if (ctx.assistantId === ASSISTANT_COACH_ID && /feedback|I'm done/i.test(ctx.requestText)) return answer(ctx, COACH_FEEDBACK)
   return answer(ctx, ASSISTANT_ANSWERS[ctx.assistantId ?? ''] ?? STREAM_ANSWER)
 }
 
@@ -293,6 +298,8 @@ export const scenarios: Record<ScenarioId, Scenario> = {
   model_unavailable: modelUnavailable,
   truncated,
   length,
+  diagram: (ctx) => answer(ctx, DIAGRAM_ANSWER),
+  diagram_invalid: (ctx) => answer(ctx, BROKEN_DIAGRAM_ANSWER),
   // Rejected at send time with 413; never reaches the engine.
   context_too_large: normal,
   // Rejected at send time with 503.

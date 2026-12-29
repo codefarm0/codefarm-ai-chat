@@ -19,6 +19,7 @@ public record GenerationResponse(
         String errorDetail,
         ContextManifest contextManifest,
         String promptVersion,
+        UUID assistantId,
         Options options,
         Truncation truncation,
         Usage usage,

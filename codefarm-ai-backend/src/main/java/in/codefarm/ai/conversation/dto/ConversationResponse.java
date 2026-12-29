@@ -11,6 +11,7 @@ public record ConversationResponse(
         ConversationStatus status,
         boolean isTemporary,
         UUID projectId,
+        UUID assistantId,
         String defaultModelId,
         String preview,
         UUID activeLeafMessageId,

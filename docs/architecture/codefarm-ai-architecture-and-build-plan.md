@@ -435,6 +435,8 @@ assistants  id, user_id? (null = built-in), name, description, system_prompt,
             default_model_id?, tool_policy (jsonb), created_at, updated_at
 ```
 
+**As built (Milestone 11, ADR 028):** built-ins have `user_id` null and a `prompt` naming a versioned file (`tutor@v1`); yours have `instructions`. The tool policy is `allowed_tools text[]` of built-in tool names. `conversations` and `generations` have `assistant_id`, set to null when the assistant is deleted. The assistant goes into the system message after the general prompt and is recorded in `promptVersion`. Tools outside its policy are not offered, and a call of one is refused with `NOT_ALLOWED`. `pnpm eval:assistants` checks the built-in prompts.
+
 ---
 
 ## 8. Assistant turn lifecycle
@@ -1373,6 +1375,7 @@ volumes:
 | 025 | Grounded answers: scopes from the row, passages as delimited data, citations checked twice |
 | 026 | Web tools behind an address check in the resolver, and MCP servers from a file |
 | 027 | Memory saved by the server, found by meaning, suggested for approval |
+| 028 | Assistants as a prompt layer and a tool policy, diagrams drawn strictly |
 
 Each ADR records the context, options considered, decision, consequences, and what would justify revisiting it.
 

@@ -106,6 +106,7 @@ public class ConversationListQuery {
                 rs.getString("default_model_id"),
                 rs.getObject("active_leaf_message_id", UUID.class),
                 rs.getObject("project_id", UUID.class),
+                rs.getObject("assistant_id", UUID.class),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),
                 rs.getObject("updated_at", OffsetDateTime.class).toInstant());
         Leaf leaf = rs.getObject("leaf_id") == null

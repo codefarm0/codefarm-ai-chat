@@ -17,6 +17,7 @@ public record ConversationEntity(
         String defaultModelId,
         UUID activeLeafMessageId,
         UUID projectId,
+        UUID assistantId,
         Instant createdAt,
         Instant updatedAt) {
 

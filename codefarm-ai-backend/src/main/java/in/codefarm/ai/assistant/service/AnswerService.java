@@ -139,8 +139,10 @@ public class AnswerService {
 
         /** Joining the line comes last. If it is full, the rollback undoes everything. */
         void prepare(OpenConversation conversation, Turn turn, Model model) {
-            generations.insertQueued(turn.generationId(), userId, conversation.id(), turn.assistantMessageId(), model);
-            job = new Job(turn.generationId(), userId, conversation.id(), turn.userMessageId(), turn.assistantMessageId(), model);
+            generations.insertQueued(turn.generationId(), userId, conversation.id(), turn.assistantMessageId(), model,
+                    conversation.assistantId());
+            job = new Job(turn.generationId(), userId, conversation.id(), turn.userMessageId(), turn.assistantMessageId(), model,
+                    conversation.assistantId());
             ticket = scheduler.join();
         }
     }

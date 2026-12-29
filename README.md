@@ -58,6 +58,7 @@ CORPUS_DIR=<folder of Markdown lessons> pnpm eval:retrieval   # do answers cite 
 pnpm eval:tools                                              # do models pick the right tool, or none? real models, needs Docker, about 5 minutes
 pnpm eval:tools --no-mcp --no-web llama3.1-8b                # the same with fewer tools, to see what each costs
 pnpm eval:memory                                             # which memories fit a request, and what models suggest; real models, under a minute
+pnpm eval:assistants                                         # do Tutor and Interview Coach behave as their prompts say? one real model, under 20 seconds
 ```
 
 ## Change the API

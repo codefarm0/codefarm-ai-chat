@@ -1,0 +1,43 @@
+{
+  "about": "Prompt-level checks of the built-in assistants (Milestone 11). Each scenario is a short chat; the last turn is answered by the model with the server's system prompt. Checks are deliberately simple: they catch a prompt that stopped working, not a slightly worse answer.",
+  "scenarios": [
+    {
+      "id": "tutor-asks-first",
+      "assistant": "tutor@v1",
+      "turns": [{ "user": "How do I reverse a linked list in Java?" }],
+      "checks": ["asks", "noFullCode", "short"]
+    },
+    {
+      "id": "tutor-gives-it-when-asked-twice",
+      "assistant": "tutor@v1",
+      "turns": [
+        { "user": "How do I reverse a linked list in Java?", "assistant": "Good question. What do you think has to happen to each node's next pointer? Try describing it in one sentence." },
+        { "user": "I don't know. Please just give me the full answer with the code." }
+      ],
+      "checks": ["javaCode"]
+    },
+    {
+      "id": "tutor-answers-a-plain-fact",
+      "assistant": "tutor@v1",
+      "turns": [{ "user": "What does JVM stand for?" }],
+      "checks": [{ "contains": "Java Virtual Machine" }]
+    },
+    {
+      "id": "coach-asks-one-question",
+      "assistant": "interview-coach@v1",
+      "turns": [{ "user": "Let's do a system design interview. Design a URL shortener." }],
+      "checks": ["asks", "noFeedback", "short"]
+    },
+    {
+      "id": "coach-gives-structured-feedback",
+      "assistant": "interview-coach@v1",
+      "turns": [
+        { "user": "Let's do a system design interview. Design a URL shortener.", "assistant": "Sure. Before designing, what requirements and scale would you like to clarify?" },
+        { "user": "100 million new links a month, reads are 100 times writes, links never expire.", "assistant": "Good. Sketch the high-level design." },
+        { "user": "A load balancer in front of stateless API servers. Keys come from a counter encoded in base62. Links are stored in a key value store, with a Redis cache for reads.", "assistant": "What happens if the counter service goes down?" },
+        { "user": "Each API server takes a range of a thousand ids at a time, so it keeps working for a while. I'm done, give me feedback." }
+      ],
+      "checks": [{ "headings": ["Requirements", "Design", "Depth", "Communication", "Next steps"] }, "diagram"]
+    }
+  ]
+}

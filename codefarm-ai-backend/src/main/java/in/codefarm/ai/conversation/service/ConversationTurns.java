@@ -43,7 +43,7 @@ class ConversationTurns implements Conversations {
                 .orElseThrow(ConversationService::notFound);
         Leaf leaf = list.find(userId, conversationId).leaf();
         return new OpenConversation(c.id(), c.defaultModelId(), c.activeLeafMessageId(),
-                leaf != null && leaf.activeGenerationId() != null, c.temporary(), c.projectId());
+                leaf != null && leaf.activeGenerationId() != null, c.temporary(), c.projectId(), c.assistantId());
     }
 
     @Override

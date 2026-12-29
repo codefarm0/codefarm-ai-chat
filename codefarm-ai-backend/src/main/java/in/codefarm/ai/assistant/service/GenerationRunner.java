@@ -9,6 +9,7 @@ import in.codefarm.ai.assistant.repository.GenerationRepository;
 import in.codefarm.ai.common.ApiException;
 import in.codefarm.ai.common.ErrorCode;
 import in.codefarm.ai.context.AssembledContext;
+import in.codefarm.ai.context.AssistantPrompt;
 import in.codefarm.ai.context.ContextBuilder;
 import in.codefarm.ai.conversation.ContentPart;
 import in.codefarm.ai.conversation.ConversationDeleted;
@@ -25,7 +26,9 @@ import in.codefarm.ai.llm.Model;
 import in.codefarm.ai.llm.ToolCall;
 import in.codefarm.ai.llm.ToolSpec;
 import in.codefarm.ai.llm.FinishReason;
+import in.codefarm.ai.assistants.Assistants;
 import in.codefarm.ai.memory.Memories;
+import in.codefarm.ai.tools.ToolPolicy;
 import in.codefarm.ai.memory.MemoryRequest;
 import tools.jackson.databind.node.JsonNodeFactory;
 import in.codefarm.ai.tools.ToolContext;
@@ -67,7 +70,8 @@ class GenerationRunner {
     /** Calls per round. A small model sometimes asks for the same tool many times at once. */
     static final int MAX_CALLS_PER_ROUND = 3;
 
-    record Job(UUID generationId, UUID userId, UUID conversationId, UUID questionId, UUID answerId, Model model) {}
+    /** @param assistantId who answers, or null for the general assistant */
+    record Job(UUID generationId, UUID userId, UUID conversationId, UUID questionId, UUID answerId, Model model, UUID assistantId) {}
 
     private final LLMGateway gateway;
     private final ContextBuilder contexts;
@@ -79,6 +83,7 @@ class GenerationRunner {
     private final Tools tools;
     private final InferenceScheduler scheduler;
     private final Memories memories;
+    private final Assistants assistants;
     private final Map<UUID, Run> active = new ConcurrentHashMap<>();
 
     GenerationRunner(
@@ -91,7 +96,8 @@ class GenerationRunner {
             TransactionOperations transaction,
             Tools tools,
             InferenceScheduler scheduler,
-            Memories memories) {
+            Memories memories,
+            Assistants assistants) {
         this.gateway = gateway;
         this.contexts = contexts;
         this.streams = streams;
@@ -102,6 +108,7 @@ class GenerationRunner {
         this.tools = tools;
         this.scheduler = scheduler;
         this.memories = memories;
+        this.assistants = assistants;
     }
 
     /**
@@ -191,6 +198,9 @@ class GenerationRunner {
         private String question = "";
         /** What the user asked to remember, or null. Saved without the model. */
         private String remembering;
+        /** Null for the general assistant, which may use every tool. */
+        private Assistants.Profile assistant;
+        private ToolPolicy policy = ToolPolicy.ALL;
 
         Run(Job job, GenerationStream stream, InferenceScheduler.Ticket ticket) {
             this.job = job;
@@ -290,7 +300,8 @@ class GenerationRunner {
         /** Returns what the model is told. */
         private String handle(ToolCall call) throws InterruptedException {
             ToolContext tool = new ToolContext(
-                    job.userId(), job.conversationId(), projectId, job.generationId(), job.model(), citations.nextMarker(), outsideText);
+                    job.userId(), job.conversationId(), projectId, job.generationId(), job.model(), citations.nextMarker(), outsideText,
+                    policy);
             ToolRequest r = tools.request(tool, call);
             answer.addToolCall(new ContentPart.ToolCall(r.executionId(), r.name(), r.arguments(), "requested", null, null, null));
             stream.publish(GenerationEvent.TOOL_REQUESTED, new EventPayload.ToolCallRequested(r.executionId(), r.name(), r.arguments()));
@@ -366,8 +377,14 @@ class GenerationRunner {
             List<Conversations.HistoryMessage> branch = conversations.history(job.questionId());
             question = branch.isEmpty() ? "" : branch.getLast().text();
             remembering = MemoryRequest.parse(question).orElse(null);
-            offered = remembering != null ? List.of() : tools.offeredTo(job.model());
-            context = contexts.build(job.userId(), job.conversationId(), job.questionId(), job.model(), tools.prompt(offered), cancellation)
+            // Deleted since the question was sent: the general assistant answers.
+            assistant = job.assistantId() == null ? null : assistants.find(job.userId(), job.assistantId()).orElse(null);
+            policy = assistant == null ? ToolPolicy.ALL : ToolPolicy.only(assistant.allowedTools());
+            offered = remembering != null ? List.of() : tools.offeredTo(job.model(), policy);
+            AssistantPrompt who = assistant == null ? null
+                    : new AssistantPrompt(assistant.name(), assistant.instructions(), assistant.promptVersion(), assistant.builtIn());
+            context = contexts.build(job.userId(), job.conversationId(), job.questionId(), job.model(), tools.prompt(offered), who,
+                            cancellation)
                     .orElse(null);
             if (context == null) {
                 cancellation.cancel();

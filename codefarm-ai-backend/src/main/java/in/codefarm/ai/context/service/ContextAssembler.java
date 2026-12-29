@@ -1,5 +1,6 @@
 package in.codefarm.ai.context.service;
 
+import in.codefarm.ai.context.AssistantPrompt;
 import in.codefarm.ai.context.AssembledContext;
 import in.codefarm.ai.context.ContextManifest;
 import in.codefarm.ai.context.ContextManifest.Kind;
@@ -25,6 +26,7 @@ import java.util.Optional;
  * @param tools offered with the prompt, counted with the question
  * @param memories relevant memories, best first, already cut to their budget
  * @param memoriesAvailable how many active memories the user has
+ * @param assistant who answers, or null for the general assistant
  */
 record ContextAssembler(
         TokenBudget budget,
@@ -37,28 +39,35 @@ record ContextAssembler(
         int passagesFound,
         PromptTools tools,
         List<String> memories,
-        int memoriesAvailable) {
+        int memoriesAvailable,
+        AssistantPrompt assistant) {
 
     /** Without files or tools, as before Milestone 7. */
     ContextAssembler(TokenBudget budget, TokenCounter counter, String customInstructions, List<LLMMessage> earlier, LLMMessage question) {
-        this(budget, counter, customInstructions, "", earlier, question, List.of(), 0, PromptTools.NONE, List.of(), 0);
+        this(budget, counter, customInstructions, "", earlier, question, List.of(), 0, PromptTools.NONE, List.of(), 0, null);
     }
 
     /** The same, with fewer passages. */
     ContextAssembler withSources(List<Source> fewer) {
         return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, fewer, passagesFound, tools,
-                memories, memoriesAvailable);
+                memories, memoriesAvailable, assistant);
     }
 
     ContextAssembler withTools(PromptTools offered) {
         return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, sources, passagesFound, offered,
-                memories, memoriesAvailable);
+                memories, memoriesAvailable, assistant);
     }
 
     /** The same, with these memories. */
     ContextAssembler withMemories(List<String> chosen, int available) {
         return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, sources, passagesFound, tools,
-                List.copyOf(chosen), available);
+                List.copyOf(chosen), available, assistant);
+    }
+
+    /** The same, answering as this assistant. */
+    ContextAssembler withAssistant(AssistantPrompt who) {
+        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, sources, passagesFound, tools,
+                memories, memoriesAvailable, who);
     }
 
     /** @param covered how many messages of {@code earlier} it stands for */
@@ -112,7 +121,8 @@ record ContextAssembler(
         String project = Prompts.projectInstructions(projectInstructions);
         String remembered = Prompts.memories(memories);
         String notes = summary == null ? "" : Prompts.earlierConversation(summary.text());
-        String system = (sources.isEmpty() ? Prompts.GENERAL : Prompts.GENERAL + "\n\n" + Prompts.SOURCES)
+        // The assistant comes right after who the model is, before the rules for sources and tools.
+        String system = Prompts.GENERAL + Prompts.assistant(assistant) + (sources.isEmpty() ? "" : "\n\n" + Prompts.SOURCES)
                 + (tools.instructions().isEmpty() ? "" : "\n\n" + tools.instructions());
         String documents = sources.isEmpty() ? "" : Prompts.documents(sources);
         List<LLMMessage> recent = earlier.subList(from, earlier.size()).stream().filter(m -> !m.text().isBlank()).toList();
@@ -145,7 +155,8 @@ record ContextAssembler(
         return new AssembledContext(
                 List.copyOf(messages),
                 new ContextManifest(budget.window(), layers.stream().mapToInt(Layer::tokens).sum(), budget.output(), layers),
-                (sources.isEmpty() ? Prompts.GENERAL_VERSION : Prompts.GENERAL_VERSION + "+" + Prompts.SOURCES_VERSION)
+                Prompts.GENERAL_VERSION + (assistant == null ? "" : "+" + assistant.version())
+                        + (sources.isEmpty() ? "" : "+" + Prompts.SOURCES_VERSION)
                         + (tools.version() == null ? "" : "+" + tools.version()),
                 systemUnits + customUnits + memoryUnits + projectUnits + documentsUnits + questionUnits + recentUnits + notesUnits,
                 sources);

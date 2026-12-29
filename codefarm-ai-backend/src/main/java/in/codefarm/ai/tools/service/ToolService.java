@@ -12,6 +12,7 @@ import in.codefarm.ai.tools.ToolContext;
 import in.codefarm.ai.tools.ToolDecision;
 import in.codefarm.ai.tools.ToolOutcome;
 import in.codefarm.ai.tools.ToolRequest;
+import in.codefarm.ai.tools.ToolPolicy;
 import in.codefarm.ai.tools.Tools;
 import in.codefarm.ai.tools.repository.ToolExecutionRepository;
 import java.io.IOException;
@@ -97,14 +98,20 @@ public class ToolService implements Tools, SmartInitializingSingleton {
     }
 
     @Override
-    public List<ToolSpec> offeredTo(Model model) {
+    public List<ToolSpec> offeredTo(Model model, ToolPolicy policy) {
         if (!model.can(ModelCapability.TOOLS)) {
             return List.of();
         }
         return current().values().stream()
                 .map(AssistantTool::definition)
+                .filter(d -> policy.allows(d.name()))
                 .map(d -> new ToolSpec(d.name(), d.description(), d.inputSchema()))
                 .toList();
+    }
+
+    @Override
+    public java.util.Set<String> builtInNames() {
+        return builtIns.stream().map(t -> t.definition().name()).collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     @Override
@@ -128,6 +135,11 @@ public class ToolService implements Tools, SmartInitializingSingleton {
         if (tool == null || !context.model().can(ModelCapability.TOOLS)) {
             return refuse(context, id, name, call.arguments(), "UNKNOWN_TOOL",
                     "There is no tool called \"%s\". Use only the tools you were given.".formatted(name));
+        }
+        if (!context.policy().allows(name)) {
+            // A model may ask for a tool it saw earlier in the chat, under another assistant.
+            return refuse(context, id, name, call.arguments(), "NOT_ALLOWED",
+                    "This assistant can't use \"%s\". Answer without it.".formatted(name));
         }
         List<String> problems = check(tool).problems(call.arguments());
         if (!problems.isEmpty()) {
