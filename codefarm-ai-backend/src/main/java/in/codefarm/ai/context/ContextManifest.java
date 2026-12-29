@@ -21,6 +21,7 @@ public record ContextManifest(int contextWindow, int estimatedPromptTokens, int 
         @JsonProperty("current_request") CURRENT_REQUEST,
         @JsonProperty("recent_messages") RECENT_MESSAGES,
         @JsonProperty("document_passages") DOCUMENT_PASSAGES,
+        @JsonProperty("memories") MEMORIES,
         @JsonProperty("summary") SUMMARY
     }
 }

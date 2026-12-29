@@ -2,6 +2,8 @@ package in.codefarm.ai.conversation;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 
 /** What the assistant module may do with a chat. */
@@ -57,6 +59,12 @@ public interface Conversations {
 
     /** @param modelId the model that answered last, so it is probably still in memory */
     record Untitled(String question, String answer, String modelId) {}
+
+    /** True for a temporary chat, and for one that is gone: neither may create memories. */
+    boolean isTemporary(UUID conversationId);
+
+    /** The titles of the user's chats among these. Chats that are gone or not theirs are left out. */
+    Map<UUID, String> titles(UUID userId, Collection<UUID> conversationIds);
 
     /** The project a chat is in. Empty if it is in none, or gone. */
     Optional<UUID> projectOf(UUID conversationId);

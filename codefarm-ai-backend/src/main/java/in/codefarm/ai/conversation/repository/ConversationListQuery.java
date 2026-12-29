@@ -7,6 +7,9 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -35,6 +38,20 @@ public class ConversationListQuery {
 
     public ConversationListQuery(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /** The user's chats among these, by id. Temporary chats too. */
+    public Map<UUID, String> titles(UUID userId, Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> titles = new HashMap<>();
+        jdbc.sql("SELECT id, title FROM conversations WHERE user_id = :userId AND id IN (:ids)")
+                .param("userId", userId)
+                .param("ids", List.copyOf(ids))
+                .query((rs, n) -> titles.put(rs.getObject("id", UUID.class), rs.getString("title")))
+                .list();
+        return titles;
     }
 
     public Row find(UUID userId, UUID conversationId) {

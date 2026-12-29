@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 class ContextAssemblerTest {
 
-    private static final TokenBudget BUDGET = new TokenBudget(2300, 200, 2000, 300, 1000, 500, 500);
+    private static final TokenBudget BUDGET = new TokenBudget(2300, 200, 2000, 300, 1000, 500, 500, 100);
 
     /** About 220 tokens each, so some six of them fit. */
     private static List<LLMMessage> messages(int count) {
@@ -94,10 +94,33 @@ class ContextAssemblerTest {
 
     @Test
     void budgetsScaleWithTheWindow() {
-        ContextProperties defaults = new ContextProperties(0.03, 0.1, 0.5, 0.25, 0.25, 8, 4);
+        ContextProperties defaults = new ContextProperties(0.03, 0.1, 0.5, 0.25, 0.25, 8, 4, 0.03, 5);
         var small = new in.codefarm.ai.llm.Model("m", "M", "m", java.util.Set.of(), 8192, 1024, "10m", false);
         var large = new in.codefarm.ai.llm.Model("m", "M", "m", java.util.Set.of(), 16_384, 2048, "10m", false);
-        assertThat(defaults.budgetFor(large)).isEqualTo(new TokenBudget(16_384, 2048, 13_845, 1638, 6922, 3461, 4096));
+        assertThat(defaults.budgetFor(large)).isEqualTo(new TokenBudget(16_384, 2048, 13_845, 1638, 6922, 3461, 4096, 491));
         assertThat(defaults.budgetFor(small).summary()).isEqualTo(819);
+    }
+
+    @Test
+    void memoriesFollowTheCustomInstructions_andAreCounted() {
+        AssembledContext context = assembler(List.of(), "Be brief", "When should I release?")
+                .withMemories(List.of("Deploys on Fridays."), 7)
+                .assemble(List.of())
+                .orElseThrow();
+        String system = context.messages().getFirst().text();
+        assertThat(system).contains("<memories>\n- Deploys on Fridays.\n</memories>");
+        assertThat(system.indexOf("<memories>")).isGreaterThan(system.indexOf("Be brief"));
+        Layer memories = layer(context, Kind.MEMORIES);
+        assertThat(memories.included()).isEqualTo(1);
+        assertThat(memories.available()).isEqualTo(7);
+        assertThat(memories.tokens()).isPositive();
+        assertThat(context.manifest().layers().stream().mapToInt(Layer::tokens).sum()).isEqualTo(context.manifest().estimatedPromptTokens());
+    }
+
+    @Test
+    void withoutMemoriesThereIsNoBlock() {
+        AssembledContext context = assembler(List.of(), "", "Hi").assemble(List.of()).orElseThrow();
+        assertThat(context.messages().getFirst().text()).doesNotContain("<memories>");
+        assertThat(layer(context, Kind.MEMORIES)).isEqualTo(new Layer(Kind.MEMORIES, 0, 0, 0));
     }
 }

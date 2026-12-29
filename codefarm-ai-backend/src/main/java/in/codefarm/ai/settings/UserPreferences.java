@@ -11,4 +11,7 @@ public interface UserPreferences {
 
     /** Empty if there are none. */
     String customInstructions(UUID userId);
+
+    /** The global memory switch. On for a user who never changed it. */
+    boolean memoryEnabled(UUID userId);
 }

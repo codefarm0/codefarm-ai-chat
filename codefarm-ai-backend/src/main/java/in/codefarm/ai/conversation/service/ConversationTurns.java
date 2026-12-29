@@ -15,6 +15,8 @@ import in.codefarm.ai.conversation.repository.MessageRepository;
 import in.codefarm.ai.conversation.repository.MessageRepository.MessageParent;
 import java.util.List;
 import java.util.Optional;
+import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -136,6 +138,16 @@ class ConversationTurns implements Conversations {
                 .map(row -> new HistoryMessage(row.message().id(), row.message().conversationId(), row.message().role(),
                         ContentPart.plainText(row.message().content()), ContentPart.attachmentIds(row.message().content())))
                 .toList();
+    }
+
+    @Override
+    public boolean isTemporary(UUID conversationId) {
+        return conversations.findTemporary(conversationId).orElse(true);
+    }
+
+    @Override
+    public Map<UUID, String> titles(UUID userId, Collection<UUID> conversationIds) {
+        return list.titles(userId, conversationIds);
     }
 
     @Override

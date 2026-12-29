@@ -13,6 +13,7 @@ import {
   COACH_ANSWER,
   MEMORY_OFF_ANSWER,
   MEMORY_SAVED_ANSWER,
+  MEMORY_SECRET_ANSWER,
   MEMORY_TEMPORARY_ANSWER,
   TUTOR_ANSWER,
   DOCUMENT_CITATIONS,
@@ -87,7 +88,7 @@ function rememberScenario(content: string): Scenario {
       ctx.emit('tool_call_started', { executionId, name: 'save_memory' })
       ctx.emit('tool_call_completed', { executionId, name: 'save_memory', status: 'succeeded', durationMs: 40 })
     }
-    const text = { saved: MEMORY_SAVED_ANSWER, off: MEMORY_OFF_ANSWER, temporary: MEMORY_TEMPORARY_ANSWER }[outcome]
+    const text = { saved: MEMORY_SAVED_ANSWER, off: MEMORY_OFF_ANSWER, temporary: MEMORY_TEMPORARY_ANSWER, secret: MEMORY_SECRET_ANSWER }[outcome]
     await ctx.streamText('content', text)
     usage(ctx, text, t0, 500)
   }

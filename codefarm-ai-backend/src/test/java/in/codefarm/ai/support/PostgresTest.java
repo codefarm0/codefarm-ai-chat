@@ -13,6 +13,8 @@ import org.springframework.context.annotation.Import;
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(properties = {
     "codefarm.jobs.enabled=false",
+    // A memory suggestion is another call of the model, which would surprise tests about something else.
+    "codefarm.memory.suggestions=false",
     // No web search, unless a test brings its own; and never the developer's MCP servers.
     "codefarm.web.search-url=",
     "codefarm.mcp.dir=/nonexistent"

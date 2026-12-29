@@ -58,7 +58,7 @@ import {
 import { advance, detectType, MAX_FILE_BYTES, startProcessing, searchPassages, toDocument, type StoredDocument } from './documents'
 import { exportFileName, exportJson, exportMarkdown } from './export'
 import { optionsFor, promptVersionFor } from './manifest'
-import { addMemory, sameMemory, toMemory } from './memory'
+import { addMemory, looksSecret, sameMemory, toMemory } from './memory'
 import { toDb, type MockSnapshot } from './persist'
 import { matchConversation, plainText } from './search'
 import { getMockSettings, type ScenarioId } from './settings'
@@ -437,6 +437,7 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
       authed(async ({ request }) => {
         const content = ((await request.json()) as CreateMemoryRequest).content?.trim()
         if (!content || content.length > 500) return problem(400, 'VALIDATION_FAILED', 'Write a memory of up to 500 characters.')
+        if (looksSecret(content)) return problem(400, 'VALIDATION_FAILED', 'This looks like a password or a key. Memories go into other chats, so they never keep one.')
         if (sameMemory(db, content)) return problem(409, 'CONFLICT', 'You already have this memory.')
         return HttpResponse.json(toMemory(db, addMemory(db, { content, origin: 'explicit', status: 'active', sourceConversationId: null })), { status: 201 })
       }),
@@ -458,6 +459,7 @@ export function createHandlers(db: Db, engine: SimulatorEngine, connections: Str
         if (body.content !== undefined) {
           const content = body.content.trim()
           if (!content || content.length > 500) return problem(400, 'VALIDATION_FAILED', 'Write a memory of up to 500 characters.')
+          if (looksSecret(content)) return problem(400, 'VALIDATION_FAILED', 'This looks like a password or a key. Memories go into other chats, so they never keep one.')
           if (sameMemory(db, content, memory.id)) return problem(409, 'CONFLICT', 'You already have this memory.')
           memory.content = content
         }

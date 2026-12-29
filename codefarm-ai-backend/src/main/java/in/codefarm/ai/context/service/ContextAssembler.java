@@ -23,6 +23,8 @@ import java.util.Optional;
  * @param sources passages from files, numbered from 1, already cut to their budget
  * @param passagesFound how many passages the search returned, before they were cut
  * @param tools offered with the prompt, counted with the question
+ * @param memories relevant memories, best first, already cut to their budget
+ * @param memoriesAvailable how many active memories the user has
  */
 record ContextAssembler(
         TokenBudget budget,
@@ -33,20 +35,30 @@ record ContextAssembler(
         LLMMessage question,
         List<Source> sources,
         int passagesFound,
-        PromptTools tools) {
+        PromptTools tools,
+        List<String> memories,
+        int memoriesAvailable) {
 
     /** Without files or tools, as before Milestone 7. */
     ContextAssembler(TokenBudget budget, TokenCounter counter, String customInstructions, List<LLMMessage> earlier, LLMMessage question) {
-        this(budget, counter, customInstructions, "", earlier, question, List.of(), 0, PromptTools.NONE);
+        this(budget, counter, customInstructions, "", earlier, question, List.of(), 0, PromptTools.NONE, List.of(), 0);
     }
 
     /** The same, with fewer passages. */
     ContextAssembler withSources(List<Source> fewer) {
-        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, fewer, passagesFound, tools);
+        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, fewer, passagesFound, tools,
+                memories, memoriesAvailable);
     }
 
     ContextAssembler withTools(PromptTools offered) {
-        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, sources, passagesFound, offered);
+        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, sources, passagesFound, offered,
+                memories, memoriesAvailable);
+    }
+
+    /** The same, with these memories. */
+    ContextAssembler withMemories(List<String> chosen, int available) {
+        return new ContextAssembler(budget, counter, customInstructions, projectInstructions, earlier, question, sources, passagesFound, tools,
+                List.copyOf(chosen), available);
     }
 
     /** @param covered how many messages of {@code earlier} it stands for */
@@ -98,6 +110,7 @@ record ContextAssembler(
     private AssembledContext build(Summary summary, int from) {
         String custom = Prompts.customInstructions(customInstructions);
         String project = Prompts.projectInstructions(projectInstructions);
+        String remembered = Prompts.memories(memories);
         String notes = summary == null ? "" : Prompts.earlierConversation(summary.text());
         String system = (sources.isEmpty() ? Prompts.GENERAL : Prompts.GENERAL + "\n\n" + Prompts.SOURCES)
                 + (tools.instructions().isEmpty() ? "" : "\n\n" + tools.instructions());
@@ -108,6 +121,7 @@ record ContextAssembler(
         double systemUnits = TokenCounter.UNITS_PER_PROMPT + TokenCounter.UNITS_PER_MESSAGE + TokenCounter.units(system) - TokenCounter.units(tools.instructions());
         double customUnits = TokenCounter.units(custom);
         double projectUnits = TokenCounter.units(project);
+        double memoryUnits = TokenCounter.units(remembered);
         double documentsUnits = TokenCounter.units(documents);
         double questionUnits = TokenCounter.units(question) + toolUnits;
         double recentUnits = recent.stream().mapToDouble(TokenCounter::units).sum();
@@ -119,11 +133,12 @@ record ContextAssembler(
                 new Layer(Kind.CURRENT_REQUEST, counter.tokens(questionUnits), null, null),
                 new Layer(Kind.RECENT_MESSAGES, counter.tokens(recentUnits), recent.size(), written(earlier)),
                 new Layer(Kind.DOCUMENT_PASSAGES, counter.tokens(documentsUnits), sources.size(), passagesFound),
+                new Layer(Kind.MEMORIES, counter.tokens(memoryUnits), memories.size(), memoriesAvailable),
                 new Layer(Kind.SUMMARY, counter.tokens(notesUnits), summary == null ? 0 : written(earlier.subList(0, from)), null));
 
         List<LLMMessage> messages = new ArrayList<>();
         // One system message, because some chat formats have room for only one.
-        messages.add(new LLMMessage(Role.SYSTEM, system + custom + project + notes));
+        messages.add(new LLMMessage(Role.SYSTEM, system + custom + remembered + project + notes));
         messages.addAll(recent);
         // Next to the question and apart from the system message, so that a file can't speak for the system.
         messages.add(documents.isEmpty() ? question : new LLMMessage(Role.USER, documents + question.text()));
@@ -132,7 +147,7 @@ record ContextAssembler(
                 new ContextManifest(budget.window(), layers.stream().mapToInt(Layer::tokens).sum(), budget.output(), layers),
                 (sources.isEmpty() ? Prompts.GENERAL_VERSION : Prompts.GENERAL_VERSION + "+" + Prompts.SOURCES_VERSION)
                         + (tools.version() == null ? "" : "+" + tools.version()),
-                systemUnits + customUnits + projectUnits + documentsUnits + questionUnits + recentUnits + notesUnits,
+                systemUnits + customUnits + memoryUnits + projectUnits + documentsUnits + questionUnits + recentUnits + notesUnits,
                 sources);
     }
 

@@ -38,6 +38,16 @@ final class Prompts {
             %s
             </project_instructions>""";
 
+    private static final String MEMORIES = """
+
+
+            From earlier chats, you know these things about the user. Use one only where it helps with this \
+            request. Don't mention them otherwise, and don't say that you remember them.
+
+            <memories>
+            %s
+            </memories>""";
+
     private static final String EARLIER_CONVERSATION = """
 
 
@@ -56,6 +66,10 @@ final class Prompts {
 
     static String projectInstructions(String text) {
         return text.isBlank() ? "" : PROJECT_INSTRUCTIONS.formatted(text);
+    }
+
+    static String memories(List<String> memories) {
+        return memories.isEmpty() ? "" : MEMORIES.formatted(String.join("\n", memories.stream().map(m -> "- " + m).toList()));
     }
 
     static String documents(List<Source> sources) {

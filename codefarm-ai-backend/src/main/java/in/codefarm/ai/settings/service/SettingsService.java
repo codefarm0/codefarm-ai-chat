@@ -58,6 +58,11 @@ public class SettingsService implements UserPreferences {
         return settings.find(userId).map(SettingsEntity::customInstructions).orElse("");
     }
 
+    @Override
+    public boolean memoryEnabled(UUID userId) {
+        return settings.find(userId).map(SettingsEntity::memoryEnabled).orElse(true);
+    }
+
     /** A model can be switched off after somebody chose it. */
     private Optional<Model> offered(SettingsEntity s) {
         return s.defaultModelId() == null ? Optional.empty() : models.find(s.defaultModelId());

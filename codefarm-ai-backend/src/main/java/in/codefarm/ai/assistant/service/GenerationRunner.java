@@ -25,6 +25,9 @@ import in.codefarm.ai.llm.Model;
 import in.codefarm.ai.llm.ToolCall;
 import in.codefarm.ai.llm.ToolSpec;
 import in.codefarm.ai.llm.FinishReason;
+import in.codefarm.ai.memory.Memories;
+import in.codefarm.ai.memory.MemoryRequest;
+import tools.jackson.databind.node.JsonNodeFactory;
 import in.codefarm.ai.tools.ToolContext;
 import in.codefarm.ai.tools.ToolDecision;
 import in.codefarm.ai.tools.ToolOutcome;
@@ -75,6 +78,7 @@ class GenerationRunner {
     private final TransactionOperations transaction;
     private final Tools tools;
     private final InferenceScheduler scheduler;
+    private final Memories memories;
     private final Map<UUID, Run> active = new ConcurrentHashMap<>();
 
     GenerationRunner(
@@ -86,7 +90,8 @@ class GenerationRunner {
             JobQueue jobs,
             TransactionOperations transaction,
             Tools tools,
-            InferenceScheduler scheduler) {
+            InferenceScheduler scheduler,
+            Memories memories) {
         this.gateway = gateway;
         this.contexts = contexts;
         this.streams = streams;
@@ -96,6 +101,7 @@ class GenerationRunner {
         this.transaction = transaction;
         this.tools = tools;
         this.scheduler = scheduler;
+        this.memories = memories;
     }
 
     /**
@@ -181,6 +187,10 @@ class GenerationRunner {
         private LLMEvent.Finished first;
         private int completionTokens;
         private boolean limitReached;
+        /** What the user wrote. */
+        private String question = "";
+        /** What the user asked to remember, or null. Saved without the model. */
+        private String remembering;
 
         Run(Job job, GenerationStream stream, InferenceScheduler.Ticket ticket) {
             this.job = job;
@@ -191,7 +201,11 @@ class GenerationRunner {
         void execute() {
             try {
                 if (ticket.awaitTurn(cancellation, this::moved) && assemble() && begin()) {
-                    converse();
+                    if (remembering != null) {
+                        remember();
+                    } else {
+                        converse();
+                    }
                 }
                 if (finished != null) {
                     complete();
@@ -251,6 +265,26 @@ class GenerationRunner {
                     messages.add(LLMMessage.toolResult(call, result));
                 }
             }
+        }
+
+        /**
+         * "Remember that..." is done by the server, so that it works with every model and only the
+         * user's own words can save a memory. The user sees it as a tool card, then a fixed reply.
+         */
+        private void remember() {
+            Memories.Saved saved = memories.remember(job.userId(), job.conversationId(), job.questionId(), remembering);
+            if (saved == Memories.Saved.SAVED) {
+                UUID executionId = UUID.randomUUID();
+                JsonNode arguments = JsonNodeFactory.instance.objectNode().put("content", remembering);
+                answer.addToolCall(new ContentPart.ToolCall(executionId, Memories.SAVE_MEMORY, arguments, "requested", null, null, null));
+                stream.publish(GenerationEvent.TOOL_REQUESTED, new EventPayload.ToolCallRequested(executionId, Memories.SAVE_MEMORY, arguments));
+                answer.updateToolCall(executionId, p -> p.with("running", arguments, null, null, null));
+                stream.publish(GenerationEvent.TOOL_STARTED, new EventPayload.ToolCallStarted(executionId, Memories.SAVE_MEMORY, null));
+                toolEnded(executionId, Memories.SAVE_MEMORY, "succeeded", "Saved to memory", List.of(), 0);
+            }
+            onEvent(new LLMEvent.ContentDelta(Memories.reply(saved)));
+            finished = new LLMEvent.Finished(FinishReason.STOP, 0, 0);
+            first = finished;
         }
 
         /** Returns what the model is told. */
@@ -329,7 +363,10 @@ class GenerationRunner {
 
         /** Only now, because it may need the model. Returns false if it was cancelled or the chat is gone. */
         private boolean assemble() {
-            offered = tools.offeredTo(job.model());
+            List<Conversations.HistoryMessage> branch = conversations.history(job.questionId());
+            question = branch.isEmpty() ? "" : branch.getLast().text();
+            remembering = MemoryRequest.parse(question).orElse(null);
+            offered = remembering != null ? List.of() : tools.offeredTo(job.model());
             context = contexts.build(job.userId(), job.conversationId(), job.questionId(), job.model(), tools.prompt(offered), cancellation)
                     .orElse(null);
             if (context == null) {
@@ -407,8 +444,12 @@ class GenerationRunner {
                 if (conversations.findUntitled(job.conversationId()).isPresent()) {
                     TitleJob.enqueue(jobs, job.conversationId());
                 }
+                // Without the model there is no count to learn from.
                 contexts.answered(job.conversationId(), job.answerId(), job.model(), context,
-                        truncation == Truncation.SUSPECTED ? null : finished.promptTokens());
+                        truncation == Truncation.SUSPECTED || remembering != null ? null : finished.promptTokens());
+                if (remembering == null) {
+                    memories.answered(job.userId(), job.conversationId(), job.questionId(), job.answerId(), question);
+                }
             });
             Usage usage = Usage.of(
                     finished.promptTokens(), finished.completionTokens(), estimate, startedAt, firstTokenAt, completedAt);
