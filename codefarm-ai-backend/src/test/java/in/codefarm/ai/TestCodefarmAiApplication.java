@@ -51,6 +51,8 @@ public class TestCodefarmAiApplication {
             SpringApplication.from(CodefarmAiApplication::main).with(PostgresConfiguration.class, SmallWindow.class).run(args);
             return;
         }
+        // The stub's vectors count shared words, which gives lower numbers than a real model.
+        System.setProperty("codefarm.memory.min-similarity", "0.3");
         StubOllama ollama = new StubOllama(TestCodefarmAiApplication::answer);
         System.setProperty("codefarm.ollama.base-url", ollama.url().toString());
         SpringApplication.from(CodefarmAiApplication::main).with(PostgresConfiguration.class).run(args);
@@ -86,6 +88,13 @@ public class TestCodefarmAiApplication {
         if (question.startsWith("Below is the older part")) {
             reply.say("- Notes from the stub");
             reply.done("stop", tokens, 6);
+            return;
+        }
+        // Memory suggestions: what follows "I prefer", which is how a real model would put it.
+        if (question.startsWith("Below is a message")) {
+            var prefers = java.util.regex.Pattern.compile("I prefer ([^.!?\\n]+)").matcher(question);
+            reply.say(prefers.find() ? "- Prefers " + prefers.group(1) + "." : "NONE");
+            reply.done("stop", tokens, 10);
             return;
         }
         if (question.startsWith("Write a title")) {
@@ -167,6 +176,11 @@ public class TestCodefarmAiApplication {
         }
         if (messages.get(0).get("content").asString().contains("like a pirate")) {
             reply.say("Arr! ");
+        }
+        // Shows which memories the prompt had, so that a test can see them used.
+        var remembered = java.util.regex.Pattern.compile("<memories>\\n- (.+)").matcher(messages.get(0).get("content").asString());
+        if (remembered.find()) {
+            reply.say("From memory: " + remembered.group(1) + "\n\n");
         }
         Duration pause = Duration.ofMillis(question.contains("slow") ? 150 : 40);
         if (question.startsWith("<documents>")) {

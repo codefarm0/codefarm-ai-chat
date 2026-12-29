@@ -75,6 +75,9 @@ public interface ConversationRepository extends Repository<ConversationEntity, U
     @Query("SELECT project_id FROM conversations WHERE id = :id AND project_id IS NOT NULL")
     Optional<UUID> findProjectId(UUID id);
 
+    @Query("SELECT is_temporary FROM conversations WHERE id = :id")
+    Optional<Boolean> findTemporary(UUID id);
+
     @Query("SELECT active_leaf_message_id FROM conversations WHERE id = :id AND active_leaf_message_id IS NOT NULL")
     Optional<UUID> findLeaf(UUID id);
 

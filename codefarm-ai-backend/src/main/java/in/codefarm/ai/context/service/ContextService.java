@@ -15,6 +15,7 @@ import in.codefarm.ai.documents.Documents;
 import in.codefarm.ai.documents.Passage;
 import in.codefarm.ai.documents.Scope;
 import in.codefarm.ai.jobs.JobQueue;
+import in.codefarm.ai.memory.Memories;
 import in.codefarm.ai.projects.Projects;
 import java.util.ArrayList;
 import in.codefarm.ai.llm.Cancellation;
@@ -45,6 +46,7 @@ class ContextService implements ContextBuilder {
     private final ContextProperties properties;
     private final Documents documents;
     private final Projects projects;
+    private final Memories memories;
 
     ContextService(
             Conversations conversations,
@@ -55,7 +57,8 @@ class ContextService implements ContextBuilder {
             JobQueue jobs,
             ContextProperties properties,
             Documents documents,
-            Projects projects) {
+            Projects projects,
+            Memories memories) {
         this.conversations = conversations;
         this.preferences = preferences;
         this.summaries = summaries;
@@ -65,6 +68,7 @@ class ContextService implements ContextBuilder {
         this.properties = properties;
         this.documents = documents;
         this.projects = projects;
+        this.memories = memories;
     }
 
     @Override
@@ -95,6 +99,7 @@ class ContextService implements ContextBuilder {
                 userId, model, earlier.stream().map(ContextService::toLLMMessage).toList(), question.text()).withTools(tools);
         refuseIfTooLarge(assembler, model);
         assembler = withFiles(assembler, userId, conversationId, projectId, question, cancellation);
+        assembler = withMemories(assembler, userId, question.text());
         if (cancellation.isCancelled()) {
             return Optional.empty();
         }
@@ -147,11 +152,33 @@ class ContextService implements ContextBuilder {
             sources.add(source);
         }
         ContextAssembler assembler = new ContextAssembler(plain.budget(), plain.counter(), plain.customInstructions(), project,
-                plain.earlier(), plain.question(), List.copyOf(sources), found.size(), plain.tools());
+                plain.earlier(), plain.question(), List.copyOf(sources), found.size(), plain.tools(), List.of(), 0);
         while (!assembler.questionFits() && !assembler.sources().isEmpty()) {
             assembler = assembler.withSources(assembler.sources().subList(0, assembler.sources().size() - 1));
         }
         return assembler;
+    }
+
+    /**
+     * Adds the memories that fit the question, best first, as many as their budget holds. Fewer if
+     * the question wouldn't fit next to them: the question matters more.
+     */
+    private ContextAssembler withMemories(ContextAssembler assembler, UUID userId, String question) {
+        Memories.Recall recall = memories.relevant(userId, question, properties.maxMemories());
+        List<String> chosen = new ArrayList<>();
+        for (String memory : recall.memories()) {
+            List<String> more = new ArrayList<>(chosen);
+            more.add(memory);
+            if (assembler.counter().tokens(TokenCounter.units(Prompts.memories(more))) > assembler.budget().memories()) {
+                break;
+            }
+            chosen = more;
+        }
+        ContextAssembler with = assembler.withMemories(chosen, recall.available());
+        while (!with.questionFits() && !with.memories().isEmpty()) {
+            with = with.withMemories(with.memories().subList(0, with.memories().size() - 1), recall.available());
+        }
+        return with;
     }
 
     private void summarizeNow(List<HistoryMessage> earlier, Model model, ContextAssembler assembler, Cancellation cancellation) {

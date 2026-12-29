@@ -661,6 +661,14 @@ The rollout is deliberately cautious, because automatic extraction depends on th
 
 Rules: retrieve by relevance rather than injecting everything. Never store secrets or sensitive personal data by default. Keep provenance. Provide a global off switch. Temporary chats never create memories.
 
+### As built (Milestone 10, ADR 027)
+
+- "Remember that…" is recognised by the server, saved at once and shown as a `save_memory` card, without the model.
+- Active memories are used when their `nomic-embed-text` similarity to the request is at least 0.55: at most 5, within 3% of the window, in the system message after the custom instructions. Without the embedding model, memories that share a word with the request are used.
+- `extract_memory_candidates` reads only the user's message, and only when it is about the writer. The server drops suggestions that share no word with the message, secrets, sensitive topics and repeats.
+- `pnpm eval:memory` measures the threshold and the models' suggestions.
+- The table has no category, confidence or expiry columns yet.
+
 ---
 
 ## 15. API
@@ -1364,6 +1372,7 @@ volumes:
 | 024 | Context engine: weighted token estimates, summaries per branch, truncation signatures |
 | 025 | Grounded answers: scopes from the row, passages as delimited data, citations checked twice |
 | 026 | Web tools behind an address check in the resolver, and MCP servers from a file |
+| 027 | Memory saved by the server, found by meaning, suggested for approval |
 
 Each ADR records the context, options considered, decision, consequences, and what would justify revisiting it.
 

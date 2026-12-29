@@ -10,7 +10,7 @@ import { applyEvent, initialAnswer, type AnswerState } from '@/api/accumulate'
 import { SseParser, type RawSseEvent } from '@/api/sse'
 import { isTerminalEvent, type GenerationEvent } from '@/api/types'
 import { assertSchema, assertSseEvent } from '@/test/contract'
-import { APPROVAL_ANSWER_APPROVED, APPROVAL_ANSWER_EXPIRED, APPROVAL_ANSWER_REJECTED, DOC_REFERENCE_ID, DOC_SCAN_ID, DOCUMENTS_ANSWER, MEMORY_OFF_ANSWER, MEMORY_SAVED_ANSWER, MEMORY_TEMPORARY_ANSWER, PROJECT_INTERVIEW_ID, PROJECT_SPRING_ID, STREAM_ANSWER, TOOL_FAILED_ANSWER, TOOLS_ANSWER, TUTOR_ANSWER } from '../fixtures'
+import { APPROVAL_ANSWER_APPROVED, APPROVAL_ANSWER_EXPIRED, APPROVAL_ANSWER_REJECTED, DOC_REFERENCE_ID, DOC_SCAN_ID, DOCUMENTS_ANSWER, MEMORY_OFF_ANSWER, MEMORY_SAVED_ANSWER, MEMORY_SECRET_ANSWER, MEMORY_TEMPORARY_ANSWER, PROJECT_INTERVIEW_ID, PROJECT_SPRING_ID, STREAM_ANSWER, TOOL_FAILED_ANSWER, TOOLS_ANSWER, TUTOR_ANSWER } from '../fixtures'
 import { createMockBackend, type MockBackend } from '../handlers'
 import { snapshot } from '../persist'
 import { resetMockSettings, setMockSettings, type ScenarioId } from '../settings'
@@ -1172,6 +1172,7 @@ describe('personalisation (F4)', () => {
 
     const count = (await memories()).length
     expect(textOf((await ask('Remember that I like tea', { isTemporary: true })).answer)).toBe(MEMORY_TEMPORARY_ANSWER)
+    expect(textOf((await ask('Remember that my password is hunter2')).answer)).toBe(MEMORY_SECRET_ANSWER)
     await call('PATCH', '/settings', { memoryEnabled: false })
     expect(textOf((await ask('Remember that I like tea')).answer)).toBe(MEMORY_OFF_ANSWER)
     expect(await memories()).toHaveLength(count)

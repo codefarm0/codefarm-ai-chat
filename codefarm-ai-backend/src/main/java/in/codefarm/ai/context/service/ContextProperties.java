@@ -14,6 +14,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param passages the most that passages from files may take
  * @param maxPassages how many the search returns at most
  * @param attachedPassages how many come from files sent with the question, before the others
+ * @param memories the most that memories may take. With custom instructions, the plan gives them 6%.
+ * @param maxMemories how many are used at most, however short
  */
 @ConfigurationProperties("codefarm.context")
 record ContextProperties(
@@ -23,12 +25,15 @@ record ContextProperties(
         @DefaultValue("0.25") double keepRecent,
         @DefaultValue("0.25") double passages,
         @DefaultValue("8") int maxPassages,
-        @DefaultValue("4") int attachedPassages) {
+        @DefaultValue("4") int attachedPassages,
+        @DefaultValue("0.03") double memories,
+        @DefaultValue("5") int maxMemories) {
 
     TokenBudget budgetFor(Model model) {
         int window = model.contextWindow();
         int prompt = window - model.maxOutputTokens() - (int) (window * safetyMargin);
         return new TokenBudget(window, model.maxOutputTokens(), prompt,
-                (int) (window * summary), (int) (prompt * summarizeAt), (int) (prompt * keepRecent), (int) (window * passages));
+                (int) (window * summary), (int) (prompt * summarizeAt), (int) (prompt * keepRecent), (int) (window * passages),
+                (int) (window * memories));
     }
 }

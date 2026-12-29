@@ -159,3 +159,5 @@ I'll give you feedback at the end on requirements, design, depth and communicati
 export const MEMORY_SAVED_ANSWER = "Got it, I'll remember that. You can change or delete it under **Settings → Personalisation**."
 export const MEMORY_OFF_ANSWER = "I can't save that, because memory is turned off. You can turn it on under **Settings → Personalisation**."
 export const MEMORY_TEMPORARY_ANSWER = "I can't save that here, because temporary chats never create memories. Ask me again in a normal chat."
+export const MEMORY_SECRET_ANSWER =
+  "I won't save that, because it looks like a password or a key. Memories go into your other chats, so they never keep one."

@@ -36,13 +36,28 @@ A milestone is done when its outcome works end to end, tests pass (including fai
 | ✅ | 7 Grounded answers and projects | Citations, projects, retrieval evals | [Doc](milestones/M7-grounded-answers-and-projects.md). 197 backend + 181 web + 144 mock e2e + 58 real e2e tests. ADR 025 |
 | ✅ | 8 Controlled tools | Registry, tool loop, approvals | [Doc](milestones/M8-controlled-tools.md). 231 backend + 182 web + 144 mock e2e + 64 real e2e tests. ADR 007 |
 | ✅ | 9 Web search and MCP | SearXNG, page reader, MCP client | [Doc](milestones/M9-web-search-and-mcp.md). 278 backend + 182 web + 146 mock e2e + 72 real e2e tests. ADR 026 |
-| ⬜ | 10 Memory | Explicit and suggested memories, under user control | Next |
-| ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | |
+| ✅ | 10 Memory | Explicit and suggested memories, under user control | [Doc](milestones/M10-memory.md). 300 backend + 183 web + 146 mock e2e + 80 real e2e tests. ADR 027 |
+| ⬜ | 11 Assistants | Tutor, Interview Coach, custom assistants | Next |
 | ⬜ | 12 Local operations | Tracing, backups, data export and deletion | |
 
-## Current milestone: 10 Memory
+## Current milestone: 11 Assistants
 
 Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architecture-and-build-plan.md#20-delivery-plan). Checklist to be written when it starts.
+
+<details>
+<summary>10 Memory checklist (done)</summary>
+
+- [x] Contract: `/memories` was already in it; the rules for "Remember that…", secrets and `save_memory` cards written down
+- [x] `memories` table with provenance that outlives its chat, one memory per text, a vector once used
+- [x] "Remember that…" saved by the server without the model; refused in temporary chats, with the switch off, and for secrets
+- [x] Relevance by `nomic-embed-text` similarity with a measured threshold, a budget and a word fallback; paused memories and suggestions never used
+- [x] `extract_memory_candidates` from the user's message only, when it is about the writer; grounded, no secrets or special categories, no repeats
+- [x] Inspect, add, correct, pause, resume, accept, dismiss, delete one and all; the global switch
+- [x] `memories` real in `pnpm dev:hybrid` and `pnpm e2e:real`; the mock follows the same rules
+- [x] `pnpm eval:memory`: thresholds, and two models' suggestions
+- [x] ADR 027; milestone doc `milestones/M10-memory.md`
+
+</details>
 
 <details>
 <summary>9 Web search and MCP checklist (done)</summary>
@@ -323,3 +338,4 @@ Scope and acceptance: [section 20 of the plan](architecture/codefarm-ai-architec
 | 2026-12-18 | Comparing the `english` and `simple` word search moved to the deferred list: it needs a second search column, and the eval found its identifiers either way |
 | 2026-12-20 | M8 done. Spring AI 2 doesn't run tools in `OllamaChatModel`, so the loop is ours (ADR 007). `pnpm eval:tools`: both models picked the right tool or none 8/8; what went wrong was the passages added to every answer since M7, which leak into unrelated questions |
 | 2026-12-24 | M9 done. The page reader checks addresses in its HTTP client's resolver, so DNS rebinding can't get past it (ADR 026). `pnpm eval:tools`: neither model followed a page's hidden instructions, but `llama3.1:8b` got worse with two more tools or one more line of instructions, and answered only "[1]" after the calculator; the M8 prompt and tools brought it back to 8/8 |
+| 2026-12-29 | M10 done. "Remember that…" is recognised by the server, not the model, so only the user's words save memories (ADR 027). `pnpm eval:memory`: nomic-embed-text puts everything between 0.40 and 0.65; at 0.55, 5 of 9 related memories were found and 3 of 87 unrelated added, and unrelated questions got none. Suggestions: qwen2.5:7b 8/8, llama3.1:8b 5/8, and the server's rules catch two of llama's three mistakes |

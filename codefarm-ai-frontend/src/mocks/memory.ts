@@ -22,11 +22,16 @@ const sentence = (text: string) => {
   return t ? `${t[0]!.toUpperCase()}${t.slice(1)}.` : ''
 }
 
-/** The text to save from "remember that I deploy on Fridays", or null. */
+/** The text to save from "remember that I deploy on Fridays", or null. A question about the past isn't one. */
 export function rememberRequest(text: string): string | null {
   const match = /^\s*(?:please\s+)?remember(?:\s+that)?[\s:,]+([\s\S]+)$/i.exec(text)
-  return match ? sentence(match[1]!).slice(0, 500) || null : null
+  if (!match || text.trim().endsWith('?')) return null
+  return sentence(match[1]!).slice(0, 500) || null
 }
+
+/** Looks like a password, key or card number, which memories never keep. Simpler than the server's rule. */
+export const looksSecret = (text: string) =>
+  /\b(passwords?|passwd|passphrase|passcode|api[ _-]?keys?|secret[ _-]?keys?|private[ _-]?keys?)\b|\b(?:\d[ -]?){13,19}\b/i.test(text)
 
 const VERBS: Array<[RegExp, string]> = [
   [/^i prefer /i, 'Prefers '],

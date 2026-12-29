@@ -14,7 +14,7 @@ import { isTerminalEvent } from '@/api/types'
 import type { Db } from '../db'
 import { touch } from '../db'
 import { attachmentsIn, buildManifest, truncationFor } from '../manifest'
-import { addMemory, canRemember, sameMemory, suggestionFrom } from '../memory'
+import { addMemory, canRemember, looksSecret, sameMemory, suggestionFrom } from '../memory'
 import { plainText } from '../search'
 
 type Payload<K extends SseEventName> = Omit<SseEventPayloads[K], 'v'>
@@ -40,7 +40,7 @@ export interface ScenarioContext {
   /** The assistant's tool policy. The general assistant may use every tool. */
   canUse(tool: ToolName): boolean
   /** Saves a memory the user asked for, unless memory is off or the chat is temporary. */
-  remember(content: string): 'saved' | 'off' | 'temporary'
+  remember(content: string): 'saved' | 'off' | 'temporary' | 'secret'
   /** A new UUID that is the same every time this generation is replayed (for tool executions). */
   newId(): string
   emit<K extends SseEventName>(event: K, data: Payload<K>): void
@@ -233,6 +233,7 @@ export class SimulatorEngine {
         const { conversationId } = generation
         if (!this.db.settings.memoryEnabled) return 'off'
         if (!canRemember(this.db, conversationId)) return 'temporary'
+        if (looksSecret(content)) return 'secret'
         const existing = sameMemory(this.db, content)
         if (existing) existing.status = 'active'
         else addMemory(this.db, { content, origin: 'explicit', status: 'active', sourceConversationId: conversationId })

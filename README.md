@@ -9,7 +9,7 @@ A local, ChatGPT-style assistant built for learning: React frontend, Spring Boot
 
 ## Status
 
-Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, settings, conversations with branches, search and export, and streamed answers from Ollama, with summaries once a chat outgrows the model. Uploaded files are read and can be searched. Models can use tools: a calculator, the time, your files, web search and the page reader, and the tools of MCP servers you allow. See the [tracker](docs/MILESTONES.md).
+Phase C. The web app is complete and runs on an in-browser mock API (MSW) built from the contract. The Spring Boot backend now replaces that mock feature by feature. So far it serves accounts, settings, conversations with branches, search and export, and streamed answers from Ollama, with summaries once a chat outgrows the model. Uploaded files are read and can be searched. Models can use tools: a calculator, the time, your files, web search and the page reader, and the tools of MCP servers you allow. Memories are saved when you say "Remember that…", suggested after chats for you to accept, and used in other chats when they are relevant. See the [tracker](docs/MILESTONES.md).
 
 ## Prerequisites
 
@@ -57,6 +57,7 @@ pnpm eval:context   # does a long chat still know its beginning? real model, nee
 CORPUS_DIR=<folder of Markdown lessons> pnpm eval:retrieval   # do answers cite the right file? real model, needs Docker, about 3 minutes
 pnpm eval:tools                                              # do models pick the right tool, or none? real models, needs Docker, about 5 minutes
 pnpm eval:tools --no-mcp --no-web llama3.1-8b                # the same with fewer tools, to see what each costs
+pnpm eval:memory                                             # which memories fit a request, and what models suggest; real models, under a minute
 ```
 
 ## Change the API

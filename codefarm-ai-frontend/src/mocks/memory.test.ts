@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { createDb } from './db'
-import { relevantMemories, rememberRequest, suggestionFrom } from './memory'
+import { looksSecret, relevantMemories, rememberRequest, suggestionFrom } from './memory'
 
 describe('memory rules', () => {
   it('reads "remember that..." requests', () => {
@@ -9,6 +9,13 @@ describe('memory rules', () => {
     expect(rememberRequest('please remember: my cluster runs k3s!')).toBe('My cluster runs k3s.')
     expect(rememberRequest('Do you remember that bug?')).toBeNull()
     expect(rememberRequest('remember')).toBeNull()
+    expect(rememberRequest('Remember that time we talked about Kafka?')).toBeNull()
+  })
+
+  it('recognises secrets, which are never saved', () => {
+    expect(looksSecret('my password is hunter2')).toBe(true)
+    expect(looksSecret('card 4111 1111 1111 1111')).toBe(true)
+    expect(looksSecret('I deploy on Fridays with Argo CD 2.13')).toBe(false)
   })
 
   it('suggests what the user says about themselves, not what they ask', () => {

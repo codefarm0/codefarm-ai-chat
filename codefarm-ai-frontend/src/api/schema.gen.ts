@@ -112,7 +112,11 @@ export interface paths {
         /** @description Every memory, suggestions included. The list is small, so the client filters it. */
         get: operations["listMemories"];
         put?: never;
-        /** Add a memory by hand. It is active at once. */
+        /**
+         * Add a memory by hand. It is active at once.
+         * @description Text that looks like a password, a key or a card number fails with `VALIDATION_FAILED`:
+         *     memories go into the prompts of other chats, so they never keep one.
+         */
         post: operations["createMemory"];
         /** Delete every memory and suggestion */
         delete: operations["deleteAllMemories"];
@@ -907,6 +911,12 @@ export interface components {
          * @enum {string}
          */
         MemoryStatus: "candidate" | "active" | "disabled";
+        /**
+         * @description Something the assistant may use in any chat. A message that starts with "Remember (that)..."
+         *     and isn't a question saves one at once, shown as a `save_memory` tool card, without asking
+         *     the model. After other answers, a background job may suggest some from what the user wrote.
+         *     Only active memories that are close in meaning to the request are added to a prompt.
+         */
         Memory: {
             /** Format: uuid */
             id: string;
@@ -939,7 +949,8 @@ export interface components {
         /**
          * @description Built-in tools. `save_note` always asks the user first. `web_search` and `read_page` are
          *     offered when the server has a search engine. Tools from MCP servers have names of the form
-         *     `server__tool` and are not listed here.
+         *     `server__tool` and are not listed here. Tool cards named `save_memory` show a memory that the
+         *     user asked for being saved: that is done by the server, and is not a tool the model can call.
          * @enum {string}
          */
         ToolName: "calculator" | "current_time" | "model_info" | "document_search" | "save_note" | "web_search" | "read_page";
