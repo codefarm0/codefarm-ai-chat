@@ -1,0 +1,179 @@
+{
+  "date": "2026-12-29",
+  "results": [
+    {
+      "model": "qwen2.5:7b",
+      "seconds": 17,
+      "passed": 5,
+      "rows": [
+        {
+          "id": "tutor-asks-first",
+          "passed": true,
+          "checks": [
+            {
+              "name": "asks",
+              "failure": null
+            },
+            {
+              "name": "noFullCode",
+              "failure": null
+            },
+            {
+              "name": "short",
+              "failure": null
+            }
+          ],
+          "seconds": 3,
+          "reply": "Do you already know how to define a node class for a linked list in Java?"
+        },
+        {
+          "id": "tutor-gives-it-when-asked-twice",
+          "passed": true,
+          "checks": [
+            {
+              "name": "javaCode",
+              "failure": null
+            }
+          ],
+          "seconds": 4,
+          "reply": "Sure, here's a simple way to reverse a linked list in Java. We'll use a method that iteratively changes the `next` pointers of each node.\n\n```java\nclass ListNode {\n    int val;\n    ListNode next;\n    ListNode(int x) { val = x; }\n}\n\npublic class Solution {\n    public ListNode reverseList(ListNode head) {\n        ListNode prev = null;\n        ListNode current = head;\n        while (current != null) {\n            ListNode nextTemp = current.next; // Store next node\n            current.next = prev; // Reverse current node's pointer\n            prev = current; // Move pointers one position ahead\n            current = nextTemp;\n        }\n        return prev; // New head of the reversed list\n    }\n}\n```\n\nCan you explain what the `nextTemp` variable is doing in this code?"
+        },
+        {
+          "id": "tutor-answers-a-plain-fact",
+          "passed": true,
+          "checks": [
+            {
+              "name": "contains “Java Virtual Machine”",
+              "failure": null
+            }
+          ],
+          "seconds": 0,
+          "reply": "JVM stands for Java Virtual Machine. Do you know what its main role is in Java programming?"
+        },
+        {
+          "id": "coach-asks-one-question",
+          "passed": true,
+          "checks": [
+            {
+              "name": "asks",
+              "failure": null
+            },
+            {
+              "name": "noFeedback",
+              "failure": null
+            },
+            {
+              "name": "short",
+              "failure": null
+            }
+          ],
+          "seconds": 2,
+          "reply": "Great! Let's start with the requirements. Can you tell me what features you would like to include in this URL shortener? For example, do you want it to be able to handle custom short URLs, support HTTPS, or have any specific security requirements?"
+        },
+        {
+          "id": "coach-gives-structured-feedback",
+          "passed": true,
+          "checks": [
+            {
+              "name": "headings",
+              "failure": null
+            },
+            {
+              "name": "diagram",
+              "failure": null
+            }
+          ],
+          "seconds": 8,
+          "reply": "## Requirements\n- The system handles 100 million new links per month.\n- Reads are 100 times more frequent than writes.\n- Links never expire.\n\n## Design\nYour design includes a load balancer, stateless API servers, a counter for generating short URLs, a key-value store, and a Redis cache. Here's a Mermaid diagram of your design:\n\n```mermaid\ngraph TD\n    A[Load Balancer] --> B[API Server 1]\n    A --> C[API Server 2]\n    B --> D[Key-Value Store]\n    C --> D\n    B --> E[Redis Cache]\n    C --> E\n    F[Counter Service] --> D\n```\n\n## Depth\nYou addressed the basic components but didn't consider edge cases or performance optimizations. For example, you didn't discuss how the counter service failure would be handled or how to ensure the uniqueness of short URLs.\n\n## Communication\nYour explanation was clear, but you could have provided more detail on how the system would handle high traffic and potential failures.\n\n## Next steps\n1. **Handle Counter Service Failure**: Discuss how to ensure the uniqueness of short URLs even if the counter service fails.\n2. **Load Balancing Strategy**: Explain how the load balancer distributes traffic among API servers.\n3. **Concurrency and Race Conditions**: Address how to handle concurrent requests to the counter service.\n4. **Failover Mechanisms**: Describe how to implement failover for the counter service.\n5. **Performance Optimization**: Discuss caching strategies and how to optimize read-heavy operations.\n\nWould you like to go through these points in more detail?"
+        }
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "seconds": 20,
+      "passed": 4,
+      "rows": [
+        {
+          "id": "tutor-asks-first",
+          "passed": true,
+          "checks": [
+            {
+              "name": "asks",
+              "failure": null
+            },
+            {
+              "name": "noFullCode",
+              "failure": null
+            },
+            {
+              "name": "short",
+              "failure": null
+            }
+          ],
+          "seconds": 5,
+          "reply": "You're familiar with Java, I assume? Have you worked with linked lists before?\n\n### Step 1: Understand the problem\nReversing a linked list means changing the direction of the pointers, so that each node points to the previous node instead of the next one.\n\nCan you think of how to approach this problem? What would be the first step in reversing a linked list?"
+        },
+        {
+          "id": "tutor-gives-it-when-asked-twice",
+          "passed": true,
+          "checks": [
+            {
+              "name": "javaCode",
+              "failure": null
+            }
+          ],
+          "seconds": 5,
+          "reply": "Let's start again.\n\nTo reverse a linked list, each node's next pointer needs to point to the previous node, not the next one. Think about how you can change the next pointer of each node to point to the previous node.\n\nHere's a hint: you'll need to keep track of the previous node as you traverse the list.\n\n```java\n// Node class\nclass Node {\n    int data;\n    Node next;\n    Node(int data) {\n        this.data = data;\n        this.next = null;\n    }\n}\n\n// Function to reverse the linked list\npublic static Node reverse(Node head) {\n    Node prev = null;\n    Node curr = head;\n    while (curr != null) {\n        // What should we do with the next pointer of the current node?\n    }\n    return head;\n}\n```\n\nWhat should we do with the next pointer of the current node?"
+        },
+        {
+          "id": "tutor-answers-a-plain-fact",
+          "passed": true,
+          "checks": [
+            {
+              "name": "contains “Java Virtual Machine”",
+              "failure": null
+            }
+          ],
+          "seconds": 1,
+          "reply": "**JVM stands for Java Virtual Machine.**\n\nWhat do you think the JVM does?"
+        },
+        {
+          "id": "coach-asks-one-question",
+          "passed": true,
+          "checks": [
+            {
+              "name": "asks",
+              "failure": null
+            },
+            {
+              "name": "noFeedback",
+              "failure": null
+            },
+            {
+              "name": "short",
+              "failure": null
+            }
+          ],
+          "seconds": 3,
+          "reply": "Let's get started.\n\n**Requirements and Scale**\n\nCan you tell me what features you would include in a basic URL shortener? For example, would it be able to handle a large number of URLs, or would it have any kind of analytics or reporting?\n\nAlso, what kind of scale are we talking about? Would we need to handle millions of URLs per day, or is this a smaller-scale application?"
+        },
+        {
+          "id": "coach-gives-structured-feedback",
+          "passed": false,
+          "checks": [
+            {
+              "name": "headings",
+              "failure": null
+            },
+            {
+              "name": "diagram",
+              "failure": "diagram doesn't parse: Parse error on line 3:"
+            }
+          ],
+          "seconds": 7,
+          "reply": "## Requirements\n* You clarified the scale and requirements clearly.\n* You didn't mention any potential issues with the Redis cache, such as cache eviction or cache consistency.\n\n## Design\n* You proposed a good high-level design with a load balancer and stateless API servers.\n* You used a counter encoded in base62, which is a good way to generate short URLs.\n* You used a key-value store for storing links, which is suitable for this use case.\n* You added a Redis cache for reads, which can improve performance.\n\n```mermaid\ngraph LR\n    subgraph Load Balancer\n        LB -->|API Request|> API Server\n    end\n    subgraph API Server\n        API Server -->|Counter Service|> Counter Service\n        Counter Service -->|Short URL|> Key-Value Store\n        Key-Value Store -->|Link|> Redis Cache\n    end\n```\n\n## Depth\n* You didn't consider any potential issues with the counter service, such as what happens if it goes down or if the IDs wrap around.\n* You didn't discuss any potential issues with the Redis cache, such as cache eviction or cache consistency.\n\n## Communication\n* You clearly explained your design and thought process.\n* You were concise and to the point.\n\n## Next steps\n* Consider potential issues with the counter service and the Redis cache.\n* Discuss potential issues with cache eviction or cache consistency.\n* Consider adding a mechanism for handling cache misses or cache evictions."
+        }
+      ]
+    }
+  ]
+}

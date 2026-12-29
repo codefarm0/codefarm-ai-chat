@@ -28,13 +28,15 @@ public class GenerationRepository {
         this.json = json;
     }
 
-    public void insertQueued(UUID id, UUID userId, UUID conversationId, UUID answerId, Model model) {
+    /** @param assistantId who answers, or null for the general assistant */
+    public void insertQueued(UUID id, UUID userId, UUID conversationId, UUID answerId, Model model, UUID assistantId) {
         jdbc.sql("""
                         INSERT INTO generations (id, user_id, conversation_id, assistant_message_id, model_id, status,
-                                                 runtime_model, num_ctx, keep_alive, queued_at)
+                                                 runtime_model, num_ctx, keep_alive, assistant_id, queued_at)
                         VALUES (:id, :userId, :conversationId, :answerId, :modelId, 'QUEUED',
-                                :runtimeModel, :numCtx, :keepAlive, now())
+                                :runtimeModel, :numCtx, :keepAlive, :assistantId, now())
                         """)
+                .param("assistantId", assistantId)
                 .param("id", id)
                 .param("userId", userId)
                 .param("conversationId", conversationId)

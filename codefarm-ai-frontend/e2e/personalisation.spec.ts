@@ -298,7 +298,7 @@ test.describe('assistants', () => {
     await expect(page.getByRole('link', { name: 'Edit Tutor' })).toHaveCount(0)
     await page.getByRole('link', { name: 'Duplicate Tutor' }).click()
     await expect(page.getByLabel('Name')).toHaveValue('Tutor copy')
-    await expect(page.getByLabel('Instructions')).toHaveValue(/^Teach by asking/)
+    await expect(page.getByLabel('Instructions')).toHaveValue(/^You are the Tutor\./)
     await page.getByRole('button', { name: 'Create assistant' }).click()
     await expect(page.getByRole('link', { name: 'Edit Tutor copy' })).toBeVisible()
   })
@@ -310,5 +310,45 @@ test.describe('assistants', () => {
       await expect(page.getByRole('heading').first()).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), path).toBeLessThanOrEqual(0)
     }
+  })
+
+  test('the coach gives feedback with a diagram, drawn safely', async ({ page }) => {
+    await open(page, '/', 'What are you learning today?')
+    await page.getByRole('radiogroup', { name: 'Assistant' }).getByRole('radio', { name: 'Interview Coach' }).click()
+    await sendFromComposer(page, 'Design a URL shortener')
+    await expectCompleted(page)
+    await sendFromComposer(page, "I'm done, give me feedback")
+    await expectCompleted(page)
+    await expect(answer(page).getByRole('heading', { name: 'Next steps' })).toBeVisible()
+    const diagram = answer(page).getByRole('img', { name: 'Diagram' })
+    await expect(diagram.locator('svg')).toBeVisible()
+    await expect(diagram).toContainText('Shortener service')
+    await expect(diagram.locator('script, foreignObject')).toHaveCount(0)
+  })
+})
+
+test.describe('diagrams', () => {
+  test('a broken diagram shows as code, and the answer goes on', async ({ page }) => {
+    await mockSettings(page, { scenario: 'diagram_invalid' })
+    await page.goto('/')
+    await sendFromComposer(page, 'Show me the flow')
+    await expectCompleted(page)
+    await expect(answer(page).getByRole('status').filter({ hasText: 'Couldn’t draw this diagram.' })).toBeVisible()
+    await expect(answer(page).getByTestId('code-block')).toContainText('B[[API')
+    await expect(answer(page)).toContainText('The rest of the answer still shows.')
+    await expect(answer(page).getByRole('img', { name: 'Diagram' })).toHaveCount(0)
+    // Mermaid must not leave its own error picture in the page.
+    await expect(page.locator('body > [id^="dmermaid"]')).toHaveCount(0)
+  })
+
+  test('a diagram is drawn once the answer is finished, and its code can be copied', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {})
+    await mockSettings(page, { scenario: 'diagram' })
+    await page.goto('/')
+    await sendFromComposer(page, 'Draw a URL shortener')
+    await expectCompleted(page)
+    await expect(answer(page).getByRole('img', { name: 'Diagram' }).locator('svg')).toBeVisible()
+    await answer(page).getByRole('button', { name: 'Copy diagram code' }).click()
+    await expect(answer(page).getByRole('button', { name: 'Diagram code copied' })).toBeVisible()
   })
 })

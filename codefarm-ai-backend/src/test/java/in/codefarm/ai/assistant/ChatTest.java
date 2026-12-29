@@ -822,8 +822,9 @@ class ChatTest {
         String document = browser.upload("/documents", "secret.txt", "secret".getBytes()).expect(201, "Document").at("$.id");
         String project = browser.post("/projects", "{\"name\":\"secret\"}").expect(201, "Project").at("$.id");
         String memory = browser.post("/memories", "{\"content\":\"My secret\"}").expect(201, "Memory").at("$.id");
+        String assistant = browser.post("/assistants", "{\"name\":\"secret\",\"instructions\":\"secret\"}").expect(201, "Assistant").at("$.id");
         Map<String, String> ids = Map.of("{conversationId}", chat, "{generationId}", generation, "{documentId}", document,
-                "{projectId}", project, "{memoryId}", memory,
+                "{projectId}", project, "{memoryId}", memory, "{assistantId}", assistant,
                 // Another user's call, or none: the answer must be the same.
                 "{executionId}", UUID.randomUUID().toString(),
                 "{messageId}", thread().at("$.activeLeafMessageId"));

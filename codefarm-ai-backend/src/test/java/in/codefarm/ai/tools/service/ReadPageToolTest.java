@@ -82,7 +82,7 @@ class ReadPageToolTest {
     }
 
     private ToolResult read(ReadPageTool t, String url) {
-        ToolContext context = new ToolContext(null, null, null, null, null, 3, false);
+        ToolContext context = new ToolContext(null, null, null, null, null, 3, false, in.codefarm.ai.tools.ToolPolicy.ALL);
         return t.execute(new JsonMapper().readTree("{\"url\":\"" + url + "\"}"), context);
     }
 

@@ -810,7 +810,10 @@ export interface components {
             title?: string;
             /** @description Defaults to the assistant's model, then the user's default, then the server's */
             modelId?: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description A built-in assistant or one of the user's own. Others fail with `VALIDATION_FAILED`.
+             */
             assistantId?: string;
             /** Format: uuid */
             projectId?: string;
@@ -967,7 +970,9 @@ export interface components {
         };
         /**
          * @description A named set of instructions with an optional model and a tool policy. A chat without an
-         *     `assistantId` uses the general assistant, which is not in the list.
+         *     `assistantId` uses the general assistant, which is not in the list and may use every
+         *     available tool, MCP tools included. Built-in assistants' instructions are versioned prompts,
+         *     recorded in `Generation.promptVersion`, for example `system/general@v1+assistant/tutor@v1`.
          */
         Assistant: {
             /** Format: uuid */
@@ -977,7 +982,11 @@ export interface components {
             instructions: string;
             /** @description Model for new chats with this assistant. Null uses the user's default. */
             defaultModelId: string | null;
-            /** @description Enforced by the server. Tools not listed are never offered to the model. */
+            /**
+             * @description Enforced by the server. Tools not listed are never offered to the model, and a call
+             *     of one is refused and recorded. Only built-in tools can be listed: MCP tools are for the
+             *     general assistant.
+             */
             allowedTools: components["schemas"]["ToolName"][];
             builtIn: boolean;
             /** Format: date-time */

@@ -14,8 +14,11 @@ public interface Tools {
 
     String INSTRUCTIONS_VERSION = "tools@v2";
 
-    /** What this model may be offered. Empty if it can't use tools. */
-    List<ToolSpec> offeredTo(Model model);
+    /** What this model may be offered under this policy. Empty if it can't use tools. */
+    List<ToolSpec> offeredTo(Model model, ToolPolicy policy);
+
+    /** The names of the built-in tools, available or not: what an assistant's policy may list. */
+    java.util.Set<String> builtInNames();
 
     /** What the offered tools add to the prompt: instructions, and definitions to count. */
     PromptTools prompt(List<ToolSpec> offered);

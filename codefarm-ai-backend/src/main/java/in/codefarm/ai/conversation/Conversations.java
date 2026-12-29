@@ -72,9 +72,11 @@ public interface Conversations {
     /**
      * @param answering true while an answer is being written
      * @param projectId null if the chat isn't in a project
+     * @param assistantId who answers next, or null for the general assistant
      */
     record OpenConversation(
-            UUID id, String defaultModelId, UUID activeLeafMessageId, boolean answering, boolean temporary, UUID projectId) {}
+            UUID id, String defaultModelId, UUID activeLeafMessageId, boolean answering, boolean temporary, UUID projectId,
+            UUID assistantId) {}
 
     /**
      * @param parentMessageId null to continue from the active leaf

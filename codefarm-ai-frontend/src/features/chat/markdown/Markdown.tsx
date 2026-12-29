@@ -15,6 +15,7 @@ import { CitationChip } from '../Citations'
 import { splitBlocks } from './blocks'
 import { markerOf, remarkCitations } from './citations'
 import { CodeBlock } from './CodeBlock'
+import { MermaidBlock } from './MermaidBlock'
 
 const SAFE_URL = /^(https?:|mailto:)/i
 
@@ -30,7 +31,9 @@ function components(streaming: boolean): Components {
     pre({ children }) {
       const code = (Array.isArray(children) ? children[0] : children) as ReactElement<{ className?: string; children?: ReactNode }>
       const lang = /language-([\w+#-]+)/.exec(code?.props?.className ?? '')?.[1]
-      return <CodeBlock code={textOf(code?.props?.children).replace(/\n$/, '')} lang={lang} streaming={streaming} />
+      const text = textOf(code?.props?.children).replace(/\n$/, '')
+      if (lang === 'mermaid') return <MermaidBlock code={text} streaming={streaming} />
+      return <CodeBlock code={text} lang={lang} streaming={streaming} />
     },
     img({ src, alt }) {
       const url = typeof src === 'string' ? src : ''

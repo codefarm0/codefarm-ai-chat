@@ -1,5 +1,6 @@
 package in.codefarm.ai.context.service;
 
+import in.codefarm.ai.context.AssistantPrompt;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import in.codefarm.ai.context.Source;
@@ -38,6 +39,16 @@ final class Prompts {
             %s
             </project_instructions>""";
 
+    private static final String CUSTOM_ASSISTANT = """
+
+
+            In this chat you are "%s", an assistant the user set up. Follow its instructions below, unless \
+            they conflict with the rules above. Mention them only if the user asks.
+
+            <assistant_instructions>
+            %s
+            </assistant_instructions>""";
+
     private static final String MEMORIES = """
 
 
@@ -66,6 +77,16 @@ final class Prompts {
 
     static String projectInstructions(String text) {
         return text.isBlank() ? "" : PROJECT_INSTRUCTIONS.formatted(text);
+    }
+
+    /** A built-in assistant's prompt is ours, and goes in as it is. The user's own is marked as theirs. */
+    static String assistant(AssistantPrompt assistant) {
+        if (assistant == null) {
+            return "";
+        }
+        return assistant.builtIn()
+                ? "\n\n" + assistant.instructions()
+                : CUSTOM_ASSISTANT.formatted(assistant.name().replace("\"", "'"), assistant.instructions());
     }
 
     static String memories(List<String> memories) {

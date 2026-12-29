@@ -177,6 +177,15 @@ public class TestCodefarmAiApplication {
         if (messages.get(0).get("content").asString().contains("like a pirate")) {
             reply.say("Arr! ");
         }
+        // Shows who the prompt says is answering, so that a test can see the assistant used.
+        var assistant = java.util.regex.Pattern.compile("You are the (Tutor|Interview Coach)\\.|In this chat you are \"([^\"]+)\"")
+                .matcher(messages.get(0).get("content").asString());
+        if (assistant.find()) {
+            reply.say("As " + (assistant.group(1) != null ? assistant.group(1) : assistant.group(2)) + ": ");
+        }
+        if (question.contains("diagram")) {
+            reply.say("Here it is:\n\n```mermaid\nflowchart LR\n    C[Client] --> A[Stand-in API]\n```\n\n");
+        }
         // Shows which memories the prompt had, so that a test can see them used.
         var remembered = java.util.regex.Pattern.compile("<memories>\\n- (.+)").matcher(messages.get(0).get("content").asString());
         if (remembered.find()) {

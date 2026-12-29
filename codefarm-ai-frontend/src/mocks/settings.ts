@@ -17,6 +17,8 @@ export const SCENARIOS = {
   model_unavailable: 'Ollama not running',
   truncated: 'Prompt cut by Ollama (Under the hood)',
   length: 'Hits the output limit',
+  diagram: 'Answer with a Mermaid diagram',
+  diagram_invalid: 'Answer with a broken diagram',
   context_too_large: 'Message too large (413)',
   model_busy: 'Too many answers waiting (503)',
 } as const
