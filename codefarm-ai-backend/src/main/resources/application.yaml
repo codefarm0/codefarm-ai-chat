@@ -30,6 +30,9 @@ server:
   # This machine only.
   address: 127.0.0.1
   port: ${API_PORT:8090}
+  # Every app on localhost shares its cookies with us, whatever its port. Tomcat's 8 KB fails
+  # every request once they add up; 16 KB is what Node, and so the Vite proxy, accepts (docs/explained/002).
+  max-http-request-header-size: 16KB
   tomcat:
     # Reads a refused upload to its end. Otherwise the browser sees a broken connection, not the reason.
     max-swallow-size: 200MB
